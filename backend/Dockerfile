@@ -1,4 +1,13 @@
 # VERTICE backend image. Build context: the repository root (see docker-compose.yml).
+
+# The dashboard is built once here and served by the API as static files.
+FROM node:22-slim AS dashboard
+WORKDIR /build
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend/ ./
+RUN npm run build
+
 FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 \
@@ -17,6 +26,9 @@ RUN uv sync --frozen --no-dev
 
 COPY backend/ ./
 COPY config/ /app/config/
+COPY prompts/ /app/prompts/
+COPY schemas/ /app/schemas/
+COPY --from=dashboard /build/dist /app/frontend/dist
 
 # Run as an unprivileged user; the database lives in /app/data (a volume).
 RUN useradd --create-home --uid 1000 vertice \

@@ -1,6 +1,6 @@
 # VERTICE developer commands. Run `make` to list them.
 .DEFAULT_GOAL := help
-.PHONY: help install migrate dev worker test check telegram-test data replay preview plan recheck close lint format
+.PHONY: help install migrate dev worker frontend frontend-dev test check telegram-test data replay preview plan recheck close lint format
 
 BACKEND := backend
 UV_RUN := cd $(BACKEND) && uv run --frozen
@@ -8,8 +8,9 @@ UV_RUN := cd $(BACKEND) && uv run --frozen
 help: ## List the available commands
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  make %-14s %s\n", $$1, $$2}'
 
-install: ## Install the pinned backend dependencies
+install: ## Install the pinned backend and dashboard dependencies
 	cd $(BACKEND) && uv sync --frozen
+	cd frontend && npm ci --no-audit --no-fund
 
 migrate: ## Create or upgrade the database schema
 	$(UV_RUN) alembic upgrade head
@@ -17,11 +18,18 @@ migrate: ## Create or upgrade the database schema
 dev: migrate ## Run the API locally with auto-reload on http://127.0.0.1:8000
 	$(UV_RUN) uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 
+frontend: ## Build the dashboard; make dev then serves it on http://127.0.0.1:8000
+	cd frontend && npm run build
+
+frontend-dev: ## Dashboard with live reload on http://127.0.0.1:5173 (needs make dev running)
+	cd frontend && npm run dev
+
 worker: migrate ## Run the scheduler and the watcher (daily tasks, live prices, Telegram)
 	$(UV_RUN) python -m scheduler
 
-test: ## Run the whole test suite
+test: ## Run the whole test suite (backend and dashboard)
 	$(UV_RUN) pytest
+	cd frontend && npm test --silent
 
 check: ## Test every data source with a real request and show its status
 	$(UV_RUN) python -m collectors.check
@@ -47,9 +55,10 @@ recheck: migrate ## Review today's plan after the open (purchases that opened to
 close: migrate ## Settle the day: shadows, exit rules on them and the day's capital
 	$(UV_RUN) python -m engine.daily close
 
-lint: ## Check code style and common mistakes
+lint: ## Check code style and common mistakes (and the dashboard's types)
 	$(UV_RUN) ruff check .
 	$(UV_RUN) ruff format --check .
+	cd frontend && npm run typecheck --silent
 
 format: ## Rewrite the code in the project's style
 	$(UV_RUN) ruff format .

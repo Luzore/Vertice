@@ -248,6 +248,24 @@ def test_missing_data_keys_show_as_data_down(db_url, monkeypatch, seeded):
     assert "Configuración" in status["action"]
 
 
+def test_a_critical_source_without_new_data_for_days_is_a_warning(client, engine):
+    with session_scope(engine) as session:
+        session.add(
+            models.SystemStatus(
+                component="source:alpaca/daily_bars", status="ok",
+                updated_at=clock.now() - timedelta(days=12),
+            )
+        )  # fmt: skip
+
+    status = client.get("/api/dashboard").json()["status"]
+
+    assert status["state"] == "PRECAUCION"
+    assert status["text"] == (
+        "Precaución: Fuente crítica alpaca sin datos nuevos desde hace 12 días: ¿está corriendo "
+        "el proceso vigilante (make worker)?."
+    )
+
+
 def test_mode_pause_and_ai_quota_change_the_state(client):
     def state() -> tuple[str, str]:
         status = client.get("/api/dashboard").json()["status"]

@@ -62,6 +62,9 @@ LAYERS = (
     ("eventos", "Eventos", ("sec_edgar", "finnhub")),
 )
 _SEVERITY = {"ok": 0, "unknown": 0, "slow": 1, "not_configured": 2, "stale": 3, "error": 4}
+# A critical source with nothing new for longer than this is a problem (a long weekend
+# is shorter).
+SOURCE_SILENCE = timedelta(days=4)
 
 
 def _iso(moment: datetime | None) -> str | None:
@@ -112,6 +115,20 @@ def system_state(session: Session, engine: Engine, config: AppConfig) -> dict:
     ai = _ai_budget(engine, config)
 
     problems = [*health.problems, *(row.message for row in incidents)]
+    silent = [
+        item
+        for item in health.sources
+        if item.critical
+        and item.status in ("ok", "slow")
+        and item.updated_at is not None
+        and now - item.updated_at > SOURCE_SILENCE
+    ]
+    problems += [
+        f"Fuente crítica {item.source} sin datos nuevos desde hace "
+        f"{(now - item.updated_at).days} días: ¿está corriendo el proceso vigilante "
+        "(make worker)?"
+        for item in silent
+    ]
     problems += [
         f"Falló la tarea {row.component.removeprefix('job/')}: "
         f"{(json.loads(row.message or '{}')).get('detail')}"
@@ -127,7 +144,7 @@ def system_state(session: Session, engine: Engine, config: AppConfig) -> dict:
         state = "PAUSA"
     elif critical_down:
         state = "DATOS_CAIDOS"
-    elif incidents or failed or feed_down or health.state == "PRECAUCION":
+    elif incidents or failed or feed_down or silent or health.state == "PRECAUCION":
         state = "PRECAUCION"
     elif config.ai.enabled and ai["state"] == "SIN_CUOTA":
         state = "SIN_CUOTA_IA"

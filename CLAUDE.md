@@ -83,6 +83,15 @@ Cualquier cambio de código que rompa estas reglas es un bug, aunque "funcione".
 - **2026-11-14 · Telegram.** Solo obedece al chat de `TELEGRAM_CHAT_ID`. "La compré" y "Vendí" preguntan precio y cantidad por el chat (el formulario llega con el dashboard). Las respuestas se leen por consulta periódica, sin webhook.
 - **2026-11-14 · Programador.** Un proceso aparte (`make worker`) con APScheduler en hora de Nueva York. Cada tarea del día corre una vez y lo que ya corrió queda en la base: un reinicio no repite ni salta tareas. Una tarea que falla se reintenta hasta 3 veces y avisa por Telegram.
 
+- **2026-11-24 · Acceso al dashboard.** Una contraseña en `.env` (`DASHBOARD_PASSWORD`) y una sesión en cookie firmada (no la leen los scripts del navegador), válida 30 días. Sin contraseña nadie entra. Cinco intentos fallidos bloquean el acceso 5 minutos. Solo `/api/health` queda abierto, porque lo usa Docker y no dice nada privado.
+- **2026-11-24 · Ajustes desde el dashboard.** Modo, agresividad, efectivo, comisiones y otros valores se cambian en la cabecera o en Configuración. Se guardan en la base encima de `config/config.yaml`, se validan igual que el archivo (todo o nada) y quedan registrados con el valor anterior. El vigilante y el plan usan lo mismo. El resto se cambia en el archivo.
+- **2026-11-24 · Cambios en vivo.** El WebSocket solo avisa "algo cambió" y el navegador vuelve a pedir los datos por la API, con la sesión revisada ahí. El servidor detecta los cambios de la base (también los del vigilante) dos veces por segundo.
+- **2026-11-24 · Modo presentación.** Oculta todo monto en $ (incluidos los mínimos del universo) y el número de acciones, porque deja adivinar el tamaño de la cuenta. Los precios de mercado se muestran sin "$" y se conservan porcentajes, R y razones.
+- **2026-11-24 · Celular.** La cabecera fija solo en pantallas grandes; en el celular se desplaza y lo primero son las alertas, el Plan del día y las posiciones.
+- **2026-11-24 · Estado DATOS CAÍDOS y fuentes en silencio.** Una fuente crítica caída o sin configurar pone DATOS CAÍDOS. Una fuente crítica sin datos nuevos por más de 4 días pone PRECAUCIÓN (suele ser que el vigilante no está corriendo).
+- **2026-11-24 · "Explícame".** Pide a la IA una explicación didáctica de una idea ya decidida, con sus propios datos y sin montos. Gasta una consulta del presupuesto; la misma idea se responde de la caché por 30 minutos.
+- **2026-11-24 · Pendiente de la Fase 8.** Brier, diagrama de confiabilidad y lecciones se muestran vacíos hasta que exista la calibración. La curva del sistema (reales + sombras) se registra desde el cierre de cada día.
+
 ## Comandos
 
 Desde la raíz del repo (requiere `uv` y `make`):
@@ -93,6 +102,7 @@ Desde la raíz del repo (requiere `uv` y `make`):
 - `make migrate`: crea o actualiza la base de datos.
 - `make dev`: levanta la API en http://127.0.0.1:8000 con recarga automática.
 - `make worker`: levanta el programador y el vigilante (tareas del día, precios en vivo, alertas y Telegram).
+- `make frontend`: compila el dashboard; `make dev` lo sirve en http://127.0.0.1:8000. `make frontend-dev` lo levanta con recarga automática en http://127.0.0.1:5173.
 - `make telegram-test`: envía un mensaje de prueba al chat de Telegram configurado.
 - `make check`: prueba cada fuente de datos con una llamada real y muestra estado y latencia.
 - `make data`: descarga el universo, 2 años de barras diarias y los datos macro (tarda varios minutos).

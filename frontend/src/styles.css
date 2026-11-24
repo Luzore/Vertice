@@ -1,0 +1,104 @@
+@import "tailwindcss";
+@import "@fontsource/ibm-plex-sans/latin-400.css";
+@import "@fontsource/ibm-plex-sans/latin-500.css";
+@import "@fontsource/ibm-plex-sans/latin-600.css";
+@import "@fontsource/ibm-plex-mono/latin-400.css";
+@import "@fontsource/ibm-plex-mono/latin-500.css";
+
+/* Dark navy theme. Green is a gain, red a loss, amber a warning or a hypothesis. */
+@theme {
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+  --color-ink: #0a1020;
+  --color-deep: #0d1528;
+  --color-panel: #111b31;
+  --color-raised: #17233f;
+  --color-line: #233352;
+  --color-line-soft: #1a2742;
+
+  --color-text: #e8eefb;
+  --color-soft: #a9b8d6;
+  --color-muted: #7486a8;
+
+  --color-accent: #6ea8ff;
+  --color-accent-soft: #1d3a6b;
+  --color-gain: #3ddc97;
+  --color-gain-soft: #10382e;
+  --color-loss: #ff6b7a;
+  --color-loss-soft: #45192a;
+  --color-warn: #f6c453;
+  --color-warn-soft: #43361a;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background:
+    radial-gradient(1200px 500px at 15% -10%, rgb(47 86 160 / 0.22), transparent 60%),
+    var(--color-ink);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Every number lines up: monospaced digits of equal width. */
+.num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+.label {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+::selection {
+  background: var(--color-accent-soft);
+}
+
+input[type="range"] {
+  accent-color: var(--color-accent);
+}
+
+/* The node graph on the panel's navy, with the animated edges in the theme's blue. */
+.react-flow {
+  --xy-background-color: transparent;
+  --xy-edge-stroke: #2c4068;
+}
+.react-flow__edge.animated path {
+  stroke: var(--color-accent);
+}
+.react-flow__attribution {
+  display: none;
+}
+
+@keyframes pulse-ring {
+  0% { box-shadow: 0 0 0 0 rgb(255 107 122 / 0.45); }
+  100% { box-shadow: 0 0 0 10px rgb(255 107 122 / 0); }
+}
+.alert-high {
+  animation: pulse-ring 1.8s ease-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .alert-high { animation: none; }
+  * { scroll-behavior: auto !important; transition: none !important; }
+}

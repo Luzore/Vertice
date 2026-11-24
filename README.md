@@ -15,7 +15,7 @@ Es un experimento educativo y medible, no asesoría financiera. La especificaci�
 | 4 | Analista IA: dossier, Claude Code en modo headless, validación, presupuesto y caché | Terminada |
 | 5 | Motor de riesgo, Plan del día guardado, confirmaciones "La compré / No la compré", sombras y máquina de estados | Terminada |
 | 6 | Vigilante: 11 reglas de salida, alertas sin duplicados, Telegram con botones, precios en vivo y programador diario | Terminada |
-| 7 | Dashboard | Pendiente |
+| 7 | Dashboard en vivo: cabecera, flujo de nodos, Plan del día con botones, posiciones, alertas, curva de capital, lecciones y páginas de rendimiento, historial, configuración y registro | Terminada |
 | 8 | Aprendizaje y métricas | Pendiente |
 | 9 | Despliegue y periodo en papel | Pendiente |
 
@@ -40,6 +40,21 @@ make dev
 ```
 
 Con `make dev` la API queda en http://127.0.0.1:8000 y el chequeo de salud en http://127.0.0.1:8000/api/health. El sistema arranca aunque `.env` esté vacío.
+
+### El dashboard
+
+1. Escribe una contraseña larga en `.env`, en la línea `DASHBOARD_PASSWORD=`. Sin ella nadie puede entrar.
+2. Compílalo (requiere Node 22):
+
+```bash
+make frontend
+```
+
+3. Con `make dev` corriendo, abre http://127.0.0.1:8000 y entra con tu contraseña.
+
+Se actualiza solo: cualquier cambio en la base (una alerta, una compra confirmada, el plan nuevo) aparece en menos de un segundo sin recargar. El ojo de la cabecera activa el modo presentación, que oculta todos los montos en $ y deja porcentajes, R y razones, para compartir pantalla. En el celular se ven primero las alertas, el Plan del día y tus posiciones.
+
+Para cambiar el diseño con recarga automática: `make frontend-dev` (abre http://127.0.0.1:5173 y usa la API de `make dev`).
 
 Para probar las fuentes de datos con tus keys:
 
@@ -110,6 +125,7 @@ El sistema nunca envía órdenes: solo registra lo que tú le dices que hiciste.
 - `backend/collectors/`: un colector por fuente, con límite de llamadas, caché, reintentos y detección de datos viejos. Los límites de cada proveedor están en la sección `data` de `config.yaml`.
 - `backend/engine/`: universo, motor de datos (sin datos del futuro), indicadores, régimen, filtro, controles, analista IA, motor de riesgo, Plan del día, confirmaciones, sombras y máquina de estados.
 - `prompts/` y `schemas/`: las instrucciones que recibe la IA y el formato JSON que debe devolver.
+- `frontend/`: el dashboard (React, Vite, TypeScript y Tailwind). La API lo sirve ya compilado desde `frontend/dist/`.
 - `runs/`: dossiers enviados a la IA, la carpeta vacía desde la que corre (`ai_sandbox/`) y los reportes de replay. No se sube a git.
 - `backend/replay/`: corre días pasados con reloj simulado y compara el resultado con SPY.
 - `backend/notify/`: mensajes y bot de Telegram.
