@@ -36,9 +36,16 @@ from engine import position_review as review
 from engine import watcher as watching
 from engine.ai_analyst import Analyst
 from engine.ai_gateway import AIGateway
-from engine.ingest import ingest_daily_bars, ingest_earnings_calendar, ingest_macro
+from engine.ingest import (
+    ingest_daily_bars,
+    ingest_earnings_calendar,
+    ingest_macro,
+    refresh_sectors,
+    refresh_universe,
+)
 from engine.universe import CONTEXT_TICKERS
 from engine.watcher import Watcher
+from learning import nightly
 from notify import messages as msg
 from notify.telegram import TelegramBot
 
@@ -47,6 +54,7 @@ log = get_logger(__name__)
 JOB_PREFIX = "job/"
 FEED_STATUS = "watcher/feed"
 MAX_ATTEMPTS = 3
+WEEKLY_AT = time(10, 0)
 NEWS_EVERY = timedelta(minutes=5)
 
 
@@ -99,6 +107,8 @@ class Service:
                       lambda s: s.close, self.close_review),
             DailyTask("close", "cierre del día", lambda s: s.close + quarter,
                       lambda s: _at(s, time(23, 59)), self.close),
+            DailyTask("nightly", "revisión nocturna", lambda s: _at(s, time(17, 0)),
+                      lambda s: _at(s, time(23, 59)), self.nightly),
         ]  # fmt: skip
 
     # --- bookkeeping of the daily tasks --------------------------------------------------
@@ -146,9 +156,15 @@ class Service:
         Returns the names of the tasks that ran."""
         self.refresh_config()
         now = now or clock.now()
-        session = market_calendar.get_session(clock.market_date(now))
+        day = clock.market_date(now)
+        session = market_calendar.get_session(day)
         if session is None:
-            return []  # no market today: nothing is scheduled
+            # No market today: only the weekly summary, on Saturday morning.
+            weekly_due = day.weekday() == 5 and clock.to_market(now).time() >= WEEKLY_AT
+            if weekly_due and not self._done_today("weekly", day):
+                await self._run_task("weekly", "resumen semanal", day, self.weekly)
+                return ["weekly"]
+            return []
         ran = []
         for task in self.tasks:
             if not task.due(session) <= now <= task.until(session):
@@ -157,26 +173,28 @@ class Service:
                 continue
             if task.name in ("publish", "recheck") and not self._job("premarket").get("ok"):
                 continue  # these need today's plan
-            previous = self._job(task.name)
-            attempts = (
-                previous.get("attempts", 0) if previous.get("day") == session.day.isoformat() else 0
-            ) + 1
-            try:
-                detail = await task.run()
-            except Exception as error:  # a failed task must not stop the others
-                log.error("task_failed", task=task.name, error=type(error).__name__)
-                self._record(
-                    task.name, session.day, ok=False, detail=str(error)[:300], attempts=attempts
-                )
-                if attempts >= MAX_ATTEMPTS:
-                    await self._tell(
-                        f"PRECAUCIÓN: falló la tarea «{task.label}» {attempts} veces: "
-                        f"{str(error)[:200]}"
-                    )
-            else:
-                self._record(task.name, session.day, ok=True, detail=detail, attempts=attempts)
+            await self._run_task(task.name, task.label, session.day, task.run)
             ran.append(task.name)
         return ran
+
+    async def _run_task(
+        self, name: str, label: str, day: date, run: Callable[[], Awaitable[str | None]]
+    ) -> None:
+        previous = self._job(name)
+        attempts = (
+            previous.get("attempts", 0) if previous.get("day") == day.isoformat() else 0
+        ) + 1
+        try:
+            detail = await run()
+        except Exception as error:  # a failed task must not stop the others
+            log.error("task_failed", task=name, error=type(error).__name__)
+            self._record(name, day, ok=False, detail=str(error)[:300], attempts=attempts)
+            if attempts >= MAX_ATTEMPTS:
+                await self._tell(
+                    f"PRECAUCIÓN: falló la tarea «{label}» {attempts} veces: {str(error)[:200]}"
+                )
+        else:
+            self._record(name, day, ok=True, detail=detail, attempts=attempts)
 
     # --- the daily tasks -----------------------------------------------------------------
 
@@ -288,6 +306,31 @@ class Service:
         if self.bot is not None:
             await self.bot.remind_pending(day)
         return lines[0]
+
+    async def nightly(self) -> str | None:
+        """Outcomes, calibration, hypotheses and lessons, with a summary by Telegram."""
+        report = await asyncio.to_thread(
+            nightly.run_nightly, self.engine, self.config, gateway=self._gateway_factory()
+        )
+        await self._tell(report.text())
+        return (
+            f"Brier {report.brier:.3f}" if report.brier is not None else "sin resultados todavía"
+        ) + f" · {len(report.proposed)} hipótesis nuevas"
+
+    async def weekly(self) -> str | None:
+        """The weekly summary and the calibration trained again; the universe is rebuilt
+        when the collectors are configured."""
+        text = await asyncio.to_thread(nightly.weekly_summary, self.engine, self.config)
+        await self._tell(text)
+        if self.runtime is not None:
+            try:
+                report = await refresh_universe(self.runtime, self.engine, self.config)
+                await refresh_sectors(self.runtime, self.engine)
+                return f"universo reconstruido: {report.liquid} acciones líquidas"
+            except Exception as error:  # the summary was sent; the universe waits a week
+                log.warning("universe_refresh_failed", error=type(error).__name__)
+                return "resumen enviado; el universo no se pudo reconstruir"
+        return "resumen enviado"
 
     # --- the watcher's heartbeat ---------------------------------------------------------
 

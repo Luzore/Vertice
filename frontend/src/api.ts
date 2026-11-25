@@ -188,7 +188,11 @@ export interface Lesson {
   kind: string;
   statement: string;
   scope: Record<string, string>;
+  test: { metric?: string; holds_if?: string; min_cases?: number };
+  effect: { type?: string; component?: string; delta?: number; control_kind?: string };
   status: string;
+  pinned: boolean;
+  note: string | null;
   cases_total: number;
   cases_forward: number;
   cases_needed: number;
@@ -197,6 +201,7 @@ export interface Lesson {
   progress: number;
   proposed_at: string;
   activated_at: string | null;
+  closed_at: string | null;
   decisions: number;
 }
 
@@ -266,7 +271,7 @@ export interface Dashboard {
   positions: Position[];
   shadows: Position[];
   closed: ClosedTrade[];
-  lessons: { learning: Lesson[]; learned: Lesson[]; explanation: string };
+  lessons: Lessons;
   flow: Flow;
   controls: ControlsGrid;
   generated_at: string;
@@ -285,6 +290,29 @@ export interface Stats {
   avg_cost_r: number | null;
 }
 
+export interface Lessons {
+  learning: Lesson[];
+  learned: Lesson[];
+  closed: Lesson[];
+  explanation: string;
+}
+
+export interface ReliabilityBand {
+  band: string;
+  count: number;
+  predicted: number;
+  observed: number;
+}
+
+export interface MissedIdea {
+  idea_id: number;
+  plan_date: string;
+  ticker: string;
+  setup: string | null;
+  best_r: number;
+  reason: string | null;
+}
+
 export interface Performance {
   all: Stats;
   followed: Stats;
@@ -294,7 +322,11 @@ export interface Performance {
   max_drawdown_pct: number | null;
   return_pct: { real: number | null; system: number | null; spy: number | null };
   brier: number | null;
-  reliability: { bucket: number; predicted: number; observed: number; count: number }[];
+  calibration_samples: number;
+  calibration_method: "shrink" | "isotonic";
+  calibration_needed: number;
+  reliability: ReliabilityBand[];
+  missed: MissedIdea[];
   note: string;
 }
 
@@ -408,5 +440,7 @@ export const api = {
   ignoreAlert: (alertId: number, reason: string) => send<unknown>("POST", `/alerts/${alertId}/ignore`, { reason }),
   explain: (ideaId: number) => send<Explanation>("POST", `/ideas/${ideaId}/explain`),
   resolveIncident: (component: string) => send<unknown>("POST", "/status/incidents/resolve", { component, note: "revisado en el dashboard" }),
+  retireLesson: (id: string, note: string) => send<{ id: string; status: string }>("POST", `/lessons/${id}/retire`, { note }),
+  pinLesson: (id: string, pinned: boolean) => send<{ id: string; pinned: boolean }>("POST", `/lessons/${id}/pin`, { pinned }),
   liftBrake: (name: string) => send<unknown>("POST", `/brakes/${name}/lift`, { note: "reactivado en el dashboard" }),
 };

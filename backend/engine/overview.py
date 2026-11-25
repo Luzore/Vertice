@@ -23,6 +23,7 @@ from engine import account, metrics, plan_store, risk, runtime_config, states
 from engine import watcher as watching
 from engine.ai_gateway import DatabaseLedger, budget_status
 from engine.risk_profile import profile_for
+from learning import calibration, outcomes
 
 STATE_LABELS = {
     "NORMAL": "NORMAL",
@@ -438,7 +439,11 @@ def lessons_view(session: Session, config: AppConfig) -> dict:
             "kind": row.kind,
             "statement": row.statement,
             "scope": row.scope,
+            "test": row.test,
+            "effect": row.effect,
             "status": row.status,
+            "pinned": row.pinned,
+            "note": row.note,
             "cases_total": row.cases_total,
             "cases_forward": row.cases_forward,
             "cases_needed": needed,
@@ -447,12 +452,14 @@ def lessons_view(session: Session, config: AppConfig) -> dict:
             "progress": round(min(1.0, row.cases_total / needed), 3),
             "proposed_at": _iso(row.proposed_at),
             "activated_at": _iso(row.activated_at),
+            "closed_at": _iso(row.closed_at),
             "decisions": applied.get(row.id, 0),
         }
 
     return {
         "learning": [item(r) for r in rows if r.status == "hypothesis"],
         "learned": [item(r) for r in rows if r.status == "active"],
+        "closed": [item(r) for r in rows if r.status in ("retired", "refuted")][:10],
         "explanation": (
             f"No influye en ninguna decisión. Para empezar a hacerlo necesita {needed} casos "
             f"observados y una confianza de al menos {minimum:.2f}. Ese mínimo lo impone la "
@@ -642,12 +649,31 @@ def performance(session: Session) -> dict:
             "system": total(system_curve),
             "spy": total(spy_curve),
         },
-        "brier": None,
-        "reliability": [],
-        "note": (
-            "Brier y diagrama de confiabilidad llegan con la calibración (Fase 8). "
-            "Las sombras se siguen con barras diarias."
+        **calibration_view(session),
+        "missed": outcomes.missed_opportunities(
+            session, since=clock.market_date(clock.now()) - timedelta(days=30)
         ),
+        "note": (
+            "Las sombras y los resultados de las ideas se miden con barras diarias: si un día "
+            "tocó el stop y el objetivo, se cuenta que primero saltó el stop."
+        ),
+    }
+
+
+def calibration_view(session: Session) -> dict:
+    """Brier score of the AI, the reliability by band of probability and the method
+    the risk engine uses to calibrate it now."""
+    points = calibration.samples(session)
+    model = calibration.load(session)
+    value = calibration.brier(points)
+    # No Brier "after calibration" here: measured on the same results the calibration was
+    # trained on, it would look far better than it is.
+    return {
+        "brier": round(value, 4) if value is not None else None,
+        "calibration_samples": len(points),
+        "calibration_method": model.method,
+        "calibration_needed": calibration.MIN_FOR_ISOTONIC,
+        "reliability": calibration.reliability(points),
     }
 
 

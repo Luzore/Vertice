@@ -61,7 +61,7 @@ export function MainView({ data, onChanged }: { data: Dashboard; onChanged: () =
         <ClosedPanel trades={data.closed} />
       </div>
       <div className="order-10 lg:order-10 lg:col-span-3">
-        <LessonsPanel lessons={data.lessons} />
+        <LessonsPanel lessons={data.lessons} onChanged={onChanged} />
       </div>
     </div>
   );

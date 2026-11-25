@@ -16,7 +16,7 @@ Es un experimento educativo y medible, no asesoría financiera. La especificaci�
 | 5 | Motor de riesgo, Plan del día guardado, confirmaciones "La compré / No la compré", sombras y máquina de estados | Terminada |
 | 6 | Vigilante: 11 reglas de salida, alertas sin duplicados, Telegram con botones, precios en vivo y programador diario | Terminada |
 | 7 | Dashboard en vivo: cabecera, flujo de nodos, Plan del día con botones, posiciones, alertas, curva de capital, lecciones y páginas de rendimiento, historial, configuración y registro | Terminada |
-| 8 | Aprendizaje y métricas | Pendiente |
+| 8 | Aprendizaje y métricas: revisión nocturna, resultado de cada idea, calibración de la IA (Brier e isotónica), lecciones con evidencia que impone la base de datos y Rendimiento contra SPY | Terminada |
 | 9 | Despliegue y periodo en papel | Pendiente |
 
 ## Cómo correrlo en local
@@ -94,13 +94,21 @@ El proceso que hace todo eso solo, a su hora, y vigila tus posiciones durante la
 make worker
 ```
 
-Lanza las tareas del día (colectores 6:00, plan 8:45, publicación 9:00, revisión 9:45, revisión de cierre 30 minutos antes del cierre y cierre 15 minutos después, hora de Nueva York), revisa los precios cada 10 segundos y atiende lo que contestes en Telegram. Si lo detienes y lo vuelves a arrancar, sigue donde iba: no repite tareas ni alertas.
+Lanza las tareas del día (colectores 6:00, plan 8:45, publicación 9:00, revisión 9:45, revisión de cierre 30 minutos antes del cierre, cierre 15 minutos después y revisión nocturna a las 17:00, hora de Nueva York; el resumen semanal sale el sábado a las 10:00), revisa los precios cada 10 segundos y atiende lo que contestes en Telegram. Si lo detienes y lo vuelves a arrancar, sigue donde iba: no repite tareas ni alertas.
 
 Para comprobar que los mensajes llegan a tu chat de Telegram:
 
 ```bash
 make telegram-test
 ```
+
+La revisión nocturna también se puede correr a mano:
+
+```bash
+make nightly
+```
+
+Mide el resultado de cada idea con las barras diarias, recalibra la probabilidad de la IA, guarda el Brier del día, pide a la IA hasta 3 hipótesis nuevas (gasta una consulta; `AI=simulated` o `AI=none` no gastan) y evalúa las lecciones: una hipótesis solo pasa a lección en vigor si la base de datos lo permite (20 casos, 10 posteriores a la hipótesis y confianza de 0.60). `make weekly` muestra el resumen de la semana contra SPY.
 
 En Telegram, cada compra del plan trae los botones "La compré" y "No la compré", y cada alerta de venta trae "Vendí", "Ya subí el stop" o "Ignorar". Comandos del bot: `/plan`, `/estado`, `/pendientes`.
 

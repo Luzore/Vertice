@@ -90,7 +90,17 @@ Cualquier cambio de código que rompa estas reglas es un bug, aunque "funcione".
 - **2026-11-24 · Celular.** La cabecera fija solo en pantallas grandes; en el celular se desplaza y lo primero son las alertas, el Plan del día y las posiciones.
 - **2026-11-24 · Estado DATOS CAÍDOS y fuentes en silencio.** Una fuente crítica caída o sin configurar pone DATOS CAÍDOS. Una fuente crítica sin datos nuevos por más de 4 días pone PRECAUCIÓN (suele ser que el vigilante no está corriendo).
 - **2026-11-24 · "Explícame".** Pide a la IA una explicación didáctica de una idea ya decidida, con sus propios datos y sin montos. Gasta una consulta del presupuesto; la misma idea se responde de la caché por 30 minutos.
-- **2026-11-24 · Pendiente de la Fase 8.** Brier, diagrama de confiabilidad y lecciones se muestran vacíos hasta que exista la calibración. La curva del sistema (reales + sombras) se registra desde el cierre de cada día.
+- **2026-11-24 · Curva del sistema.** La curva del sistema (reales + sombras) se registra desde el cierre de cada día.
+
+- **2026-11-25 · Resultado de cada idea.** Se mide con barras diarias desde la entrada: la compra real o la sombra; si no hubo ninguna, una orden límite en el tope de la zona el día del plan. Acierto = tocó el objetivo 1 antes que el stop; si un mismo día tocó los dos, cuenta como stop. El día de entrada solo cuenta el stop. El resultado en R sigue las reglas de salida con costos. Una idea que ese día no tocó su zona queda "sin entrada" y no cuenta.
+- **2026-11-25 · Calibración.** El Brier usa la probabilidad cruda de la IA de las ideas reales y sombra con resultado. Antes de 50 resultados se encoge hacia 50%; desde 50, isotónica, re-entrenada cada sábado. La probabilidad calibrada se limita a 5%–95%.
+- **2026-11-25 · Casos de una lección.** Un ticker cuenta una sola vez mientras su caso anterior sigue abierto. "Posterior" = plan de un día de mercado después de la hipótesis.
+- **2026-11-25 · Fin de una lección.** En vigor: se retira si en sus últimos 20 casos la confianza baja de 0.50, o si deja de cumplir el mínimo de la base (20 casos, 10 posteriores, 0.60), aunque esté fijada. Fijar solo evita la primera regla. Una hipótesis se refuta cuando, con sus casos mínimos, se cumple en menos de la mitad con 95% de confianza.
+- **2026-11-25 · Lecciones aplicadas.** `lessons_applied` lo calcula el código por ámbito (setup, régimen, sector) más las que cite la IA. Las de texto solo cuentan si la IA analizó la idea; las de peso y control, siempre. Un control tipo R reduce a la mitad; tipo B bloquea.
+- **2026-11-25 · Oportunidades perdidas.** Ideas NO HOY cuyo mejor momento llegó a +2R.
+- **2026-11-25 · Pruebas "antes que".** Una idea que venció sin tocar ni el stop ni el objetivo cuenta como "no" en las dos pruebas (objetivo antes que stop y stop antes que objetivo). Una hipótesis puede refutarse con casos anteriores a ella; para confirmarse necesita los 10 posteriores.
+- **2026-11-25 · Brier en Rendimiento.** Solo el de la probabilidad que dio la IA. No se muestra un Brier "después de calibrar" porque se mediría con los mismos resultados con que se entrenó y se vería mejor de lo que es.
+- **2026-11-25 · Sin mirar el futuro.** El resultado de una idea solo usa barras hasta el día del reloj, también en replay y en los tests.
 
 ## Comandos
 
@@ -111,6 +121,8 @@ Desde la raíz del repo (requiere `uv` y `make`):
 - `make plan`: arma y guarda el Plan del día con la cuenta real. Usa la IA real; con `AI=simulated` o `AI=none` no gasta consultas.
 - `make recheck`: revisión tras la apertura del plan guardado (gaps y precio de "no perseguir").
 - `make close`: cierre del día: sombras, reglas de salida sobre las sombras y capital del día.
+- `make nightly`: revisión nocturna: resultados de las ideas, calibración, Brier del día, hipótesis nuevas de la IA y evaluación de lecciones. `AI=simulated` o `AI=none` no gastan consultas.
+- `make weekly`: resumen semanal contra SPY; re-entrena la calibración.
 
 Los módulos del backend se ejecutan desde `backend/` (por ejemplo `cd backend && uv run python -m collectors.check`).
 

@@ -98,7 +98,7 @@ def _idea_row(
         reasons=list(decision.reasons) if decision is not None else None,
         risks=list(decision.risks) if decision is not None else None,
         invalidation=decision.invalidation if decision is not None else None,
-        lessons_applied=list(decision.lessons_applied) if decision is not None else [],
+        lessons_applied=list(idea.lessons_applied),
         state="PROPOSED",
         created_at=clock.now(),
         reason=idea.reason or None,

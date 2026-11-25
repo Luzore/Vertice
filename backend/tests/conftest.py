@@ -105,7 +105,7 @@ def busy(market, monkeypatch):
         }
         return replace(result, levels={**result.levels, **levels}, regime="ALCISTA")
 
-    def breakouts(indicators, screener_config):
+    def breakouts(indicators, screener_config, **_):
         candidates = []
         for rank, ticker in enumerate(list(indicators.metrics.index)[:8]):
             close = float(indicators.metrics.loc[ticker, "close"])

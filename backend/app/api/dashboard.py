@@ -18,6 +18,7 @@ from engine import overview, plan_store, runtime_config
 from engine.ai_analyst import build_gateway, runs_dir
 from engine.ai_client import TASK_EXPLAIN
 from engine.ai_gateway import AIGateway
+from learning import lessons
 
 public = APIRouter()
 router = APIRouter(dependencies=[Depends(auth.require_session)])
@@ -29,6 +30,10 @@ class Login(BaseModel):
 
 class Changes(BaseModel):
     changes: dict[str, Any]
+
+
+class Note(BaseModel):
+    note: str = ""
 
 
 # --- session -----------------------------------------------------------------------------------
@@ -155,6 +160,35 @@ def pause() -> dict:
     with session_scope(get_engine()) as session:
         runtime_config.update(session, {"system.mode": "paused"})
     return {"mode": "paused"}
+
+
+# --- lessons -----------------------------------------------------------------------------------
+
+
+class Pin(BaseModel):
+    pinned: bool = True
+
+
+@router.post("/lessons/{lesson_id}/retire")
+def retire_lesson(lesson_id: str, body: Note | None = None) -> dict:
+    """Retire a lesson by hand: it stops influencing decisions from the next plan."""
+    with session_scope(get_engine()) as session:
+        try:
+            lesson = lessons.retire(session, lesson_id, body.note if body else "")
+        except lessons.LessonError as problem:
+            raise HTTPException(422, str(problem)) from problem
+        return {"id": lesson.id, "status": lesson.status}
+
+
+@router.post("/lessons/{lesson_id}/pin")
+def pin_lesson(lesson_id: str, body: Pin) -> dict:
+    """Pin a lesson in force so it is not retired automatically (or unpin it)."""
+    with session_scope(get_engine()) as session:
+        try:
+            lesson = lessons.pin(session, lesson_id, body.pinned)
+        except lessons.LessonError as problem:
+            raise HTTPException(422, str(problem)) from problem
+        return {"id": lesson.id, "pinned": lesson.pinned}
 
 
 # --- "Explícame" -------------------------------------------------------------------------------

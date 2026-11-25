@@ -11,7 +11,7 @@ straight line between "nothing" and "full".
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
 import pandas as pd
@@ -240,19 +240,28 @@ def screen(
     config: ScreenerConfig,
     *,
     adjustments: Mapping[str, float] | None = None,
+    adjustments_for: Callable[[str, str | None], Mapping[str, float]] | None = None,
 ) -> list[Candidate]:
-    """Every ticker with its setup and score, best first."""
+    """Every ticker with its setup and score, best first.
+
+    ``adjustments_for(ticker, setup)`` gives the weight changes of the lessons in force
+    whose scope covers that ticker; they are added to ``adjustments``.
+    """
     candidates = []
     for ticker, row in result.metrics.iterrows():
         metrics = {name: float(value) for name, value in row.items() if pd.notna(value)}
         setup, notes = detect_setup(metrics, result.regime)
+        shift = dict(adjustments or {})
+        if adjustments_for is not None:
+            for component, delta in adjustments_for(str(ticker), setup).items():
+                shift[component] = shift.get(component, 0.0) + delta
         levels = result.levels.get(ticker)
         atr = _value(metrics, "atr_14")
         support_atr = float("nan")
         if levels is not None and levels.supports and _is(atr) and atr > 0:
             support_atr = (metrics["close"] - levels.supports[0]) / atr
         points, breakdown = score(
-            metrics, setup, config, nearest_support_atr=support_atr, adjustments=adjustments
+            metrics, setup, config, nearest_support_atr=support_atr, adjustments=shift or None
         )
         candidates.append(Candidate(str(ticker), setup, points, breakdown, notes, metrics))
     return sorted(candidates, key=lambda c: (-c.score, c.ticker))

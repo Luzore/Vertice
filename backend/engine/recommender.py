@@ -35,7 +35,7 @@ from engine import risk
 from engine.ai_analyst import Analyst, AnalystReview
 from engine.ai_validation import AIDecision
 from engine.data_engine import MarketState
-from engine.dossier import Finalist
+from engine.dossier import Finalist, LessonNote
 from engine.indicators import IndicatorResult, Levels
 from engine.levels import valid_levels
 from engine.portfolio import Portfolio
@@ -99,6 +99,9 @@ class Idea:
     limited_by: str | None = None
     # For a VIGILAR idea: what it is waiting for (price, expectancy, cash, room, score...).
     watch_kind: str | None = None
+    # The lessons in force that shaped this idea: its score, its controls, or the AI's
+    # reading of it.
+    lessons_applied: tuple[str, ...] = ()
 
     @property
     def ev_r(self) -> float | None:
@@ -200,6 +203,30 @@ class _Evaluated:
         return self.candidate.setup is not None and not ctl.is_blocked(self.results)
 
 
+def lesson_controls(
+    lessons: Sequence[LessonNote], *, regime: str, setup: str | None, sector: str | None
+) -> list[ctl.ControlResult]:
+    """The controls that lessons in force add for one candidate: type R halves the
+    size, type B blocks it."""
+    added = []
+    for lesson in lessons:
+        if lesson.effect_type != "control" or setup is None:
+            continue
+        if not lesson.matches(regime=regime, setup=setup, sector=sector):
+            continue
+        kind = "B" if lesson.effect.get("control_kind") == "B" else "R"
+        added.append(
+            ctl.ControlResult(
+                id=lesson.id,
+                name="Lección",
+                kind=kind,
+                result="fail" if kind == "B" else "warn",
+                reason=lesson.statement,
+            )
+        )
+    return added
+
+
 def _rule_verdict(
     candidate: Candidate,
     plan: TradePlan | None,
@@ -247,6 +274,7 @@ def build_plan(
     history: AccountHistory | None = None,
     brake: Brake | None = None,
     calibrate: Callable[[float], float] | None = None,
+    lessons: Sequence[LessonNote] = (),
 ) -> DailyPlan:
     """The plan of the day.
 
@@ -258,6 +286,8 @@ def build_plan(
     ``history`` feeds the streak multiplier, ``brake`` is the automatic brake in
     force (no purchases while it is on) and ``calibrate`` turns the AI's raw
     probability into the calibrated one (the identity until there is evidence).
+    ``lessons`` are the lessons in force: the ones that add a control are applied
+    here; the ones that change the score were applied by the screener.
     """
     profile = profile_for(config.system.aggressiveness)
     scored = list(candidates) if candidates is not None else screen(indicators, config.screener)
@@ -311,13 +341,16 @@ def build_plan(
             },
             opening_price=opening_prices.get(ticker),
         )
+        extra = lesson_controls(
+            lessons, regime=indicators.regime, setup=candidate.setup, sector=sector_etf
+        )
         evaluated.append(
             _Evaluated(
                 candidate=candidate,
                 name=str(row["name"]) if row is not None else ticker,
                 sector_etf=sector_etf,
                 context=context,
-                results=tuple(ctl.run_controls(context)),
+                results=(*ctl.run_controls(context), *extra),
             )
         )
 
@@ -382,7 +415,10 @@ def build_plan(
         else:
             # The controls run again on the AI's levels, and they still veto.
             plan = decision.plan
-            results = tuple(ctl.run_controls(replace(item.context, plan=plan)))
+            results = (
+                *ctl.run_controls(replace(item.context, plan=plan)),
+                *(r for r in item.results if r.id.startswith("L-")),
+            )
             if ctl.is_blocked(results):
                 verdict, reason = "NO_HOY", "; ".join(ctl.blocking_reasons(results))
             else:
@@ -441,6 +477,23 @@ def build_plan(
             outlook = expectancy(plan, None, profile.min_probability, config.costs)
             if outlook.passes:
                 no_room.append((ticker, outlook.ev_r))
+        # Lessons that shaped this idea: score and controls always; the dossier text
+        # only when the AI read it; and those the AI says it applied.
+        covering = [
+            lesson
+            for lesson in lessons
+            if candidate.setup is not None
+            and lesson.matches(
+                regime=indicators.regime, setup=candidate.setup, sector=item.sector_etf
+            )
+        ]
+        applied = {
+            lesson.id
+            for lesson in covering
+            if lesson.effect_type != "dossier_text" or decision is not None
+        }
+        if decision is not None:
+            applied |= set(decision.lessons_applied)
         ideas.append(
             Idea(
                 ticker=ticker,
@@ -461,6 +514,7 @@ def build_plan(
                 metrics=candidate.metrics,
                 ai=decision,
                 expectancy=outlook,
+                lessons_applied=tuple(sorted(applied)),
             )
         )
 

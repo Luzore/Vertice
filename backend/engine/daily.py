@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta
 
@@ -26,11 +27,13 @@ from db import models
 from db.session import make_engine, session_scope
 from engine import account, confirmations, exits, plan_store, risk, runtime_config, states
 from engine.ai_analyst import Analyst, live_analyst, simulated_analyst
-from engine.data_engine import build_market_state, load_corporate_events
+from engine.data_engine import MarketState, build_market_state, load_corporate_events
+from engine.dossier import LessonNote, load_active_lessons
 from engine.indicators import compute_indicators
 from engine.news_ai import refine_recent_news
 from engine.recommender import DailyPlan, build_plan, render_plan
 from engine.screener import screen
+from learning import calibration
 
 log = get_logger(__name__)
 
@@ -59,6 +62,28 @@ def _trading_day(moment: datetime) -> date:
     return day
 
 
+def lesson_weights(
+    lessons: list[LessonNote], state: MarketState, regime: str
+) -> Callable[[str, str | None], dict[str, float]] | None:
+    """The score weight changes of the lessons in force, for one ticker and setup."""
+    weighted = [lesson for lesson in lessons if lesson.effect_type == "screener_weight"]
+    if not weighted:
+        return None
+    sectors = state.universe["sector_etf"].to_dict() if "sector_etf" in state.universe else {}
+
+    def for_ticker(ticker: str, setup: str | None) -> dict[str, float]:
+        shift: dict[str, float] = {}
+        sector = sectors.get(ticker)
+        sector = sector if isinstance(sector, str) else None
+        for lesson in weighted:
+            if setup is not None and lesson.matches(regime=regime, setup=setup, sector=sector):
+                component = str(lesson.effect.get("component"))
+                shift[component] = shift.get(component, 0.0) + float(lesson.effect.get("delta", 0))
+        return shift
+
+    return for_ticker
+
+
 def run_premarket(
     engine: Engine,
     config: AppConfig,
@@ -75,8 +100,18 @@ def run_premarket(
         portfolio = account.load_portfolio(session, config, as_of=as_of)
         history = account.load_history(session)
         brake = account.current_brake(session, config, portfolio, history)
+        # What the system has learned: the lessons the database holds as in force,
+        # and the calibration of the AI's probabilities.
+        lessons = load_active_lessons(session)
+        calibrate = calibration.calibrator(session)
     indicators = compute_indicators(state, config.regime)
-    scored = screen(indicators, config.screener)
+    scored = screen(
+        indicators,
+        config.screener,
+        adjustments_for=lesson_weights(lessons, state, indicators.regime),
+    )
+    if analyst is not None:
+        analyst.lessons = tuple(lessons)
 
     if analyst is not None:
         # The AI refines the news of the candidates before the controls read them.
@@ -104,6 +139,8 @@ def run_premarket(
         analyst=analyst,
         history=history,
         brake=brake,
+        calibrate=calibrate,
+        lessons=lessons,
     )
     with states.guarded_session(engine) as session:
         run_id = plan_store.save_plan(session, plan, started_at=started)

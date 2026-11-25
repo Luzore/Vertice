@@ -1,6 +1,6 @@
 # VERTICE developer commands. Run `make` to list them.
 .DEFAULT_GOAL := help
-.PHONY: help install migrate dev worker frontend frontend-dev test check telegram-test data replay preview plan recheck close lint format
+.PHONY: help install migrate dev worker frontend frontend-dev test check telegram-test data replay preview plan recheck close nightly weekly lint format
 
 BACKEND := backend
 UV_RUN := cd $(BACKEND) && uv run --frozen
@@ -54,6 +54,12 @@ recheck: migrate ## Review today's plan after the open (purchases that opened to
 
 close: migrate ## Settle the day: shadows, exit rules on them and the day's capital
 	$(UV_RUN) python -m engine.daily close
+
+nightly: migrate ## Nightly review: outcomes, calibration and lessons: make nightly [AI=real|simulated|none]
+	$(UV_RUN) python -m learning.nightly nightly --ai $(or $(AI),real)
+
+weekly: migrate ## Weekly summary against SPY (the calibration is trained again)
+	$(UV_RUN) python -m learning.nightly weekly
 
 lint: ## Check code style and common mistakes (and the dashboard's types)
 	$(UV_RUN) ruff check .

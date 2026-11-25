@@ -16,7 +16,7 @@ import json
 import math
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from sqlalchemy import select
@@ -117,11 +117,26 @@ class Finalist:
 
 @dataclass(frozen=True)
 class LessonNote:
-    """A lesson in force, as the dossier shows it."""
+    """A lesson in force: what it says, where it applies and what it changes."""
 
     id: str
     statement: str
     scope: Mapping[str, Any]
+    # {"type": "dossier_text"}, {"type": "screener_weight", "component", "delta"} or
+    # {"type": "control", "control_kind": "R" | "B"}.
+    effect: Mapping[str, Any] = field(default_factory=lambda: {"type": "dossier_text"})
+
+    @property
+    def effect_type(self) -> str:
+        return str(self.effect.get("type", "dossier_text"))
+
+    def matches(self, *, regime: str | None, setup: str | None, sector: str | None) -> bool:
+        """True when this lesson's scope covers one candidate."""
+        if "regime" in self.scope and self.scope["regime"] != regime:
+            return False
+        if "setup" in self.scope and self.scope["setup"] != setup:
+            return False
+        return "sector_etf" not in self.scope or self.scope["sector_etf"] == sector
 
     def applies(self, regime: str, setups: set[str], sectors: set[str]) -> bool:
         """True when the scope matches today's regime and at least one finalist."""
@@ -167,7 +182,10 @@ def load_active_lessons(session: Session) -> list[LessonNote]:
     rows = session.scalars(
         select(models.Lesson).where(models.Lesson.status == "active").order_by(models.Lesson.id)
     )
-    return [LessonNote(row.id, row.statement, row.scope or {}) for row in rows]
+    return [
+        LessonNote(row.id, row.statement, row.scope or {}, row.effect or {"type": "dossier_text"})
+        for row in rows
+    ]
 
 
 def _pick(source: Mapping[str, float], names: Sequence[tuple[str, str]]) -> dict[str, float]:
@@ -196,7 +214,11 @@ def _levels(levels: Sequence[NamedLevel]) -> list[dict[str, Any]]:
 
 
 def _candidate_block(
-    finalist: Finalist, today, history: Mapping[str, SetupStats] | None
+    finalist: Finalist,
+    today,
+    history: Mapping[str, SetupStats] | None,
+    lessons: Sequence[LessonNote] = (),
+    regime: str | None = None,
 ) -> dict[str, Any]:
     candidate, plan, valid = finalist.candidate, finalist.plan, finalist.valid
     latest = sorted(finalist.news, key=lambda item: item.published_at, reverse=True)
@@ -266,6 +288,12 @@ def _candidate_block(
         "noticias": news,
         "eventos_proximos": events,
         "avisos_de_controles": warnings,
+        # The lessons in force that cover this candidate (their text is in section 4).
+        "lecciones_que_aplican": [
+            lesson.id
+            for lesson in lessons
+            if lesson.matches(regime=regime, setup=candidate.setup, sector=finalist.sector_etf)
+        ],
         "historial_del_setup": (
             {
                 "operaciones": stats.trades,
@@ -383,7 +411,7 @@ def build_premarket_dossier(
             "",
             f"### {candidate.ticker} · {candidate.setup} · puntaje {candidate.score:.0f}",
             "",
-            _json(_candidate_block(finalist, today, setup_history)),
+            _json(_candidate_block(finalist, today, setup_history, lessons, indicators.regime)),
         ]
     text = "\n".join(lines) + "\n"
     fingerprint = hashlib.sha256(_TIME_LINE.sub("", text).encode("utf-8")).hexdigest()

@@ -85,7 +85,9 @@ class Analyst:
         setup_history: Mapping[str, SetupStats] | None = None,
     ) -> None:
         self.gateway = gateway
-        self._lessons = tuple(lessons)
+        # The lessons in force shown in the dossier; the daily run sets them from the
+        # database right before asking.
+        self.lessons = tuple(lessons)
         self._setup_history = setup_history
 
     def review(
@@ -109,7 +111,7 @@ class Analyst:
             profile,
             config,
             finalists,
-            lessons=self._lessons,
+            lessons=self.lessons,
             setup_history=self._setup_history,
         )
         expected = set(dossier.tickers)
@@ -131,7 +133,7 @@ class Analyst:
             result.output,
             finalists,
             stop_range_atr=(config.controls.stop_min_atr, config.controls.stop_max_atr),
-            lesson_ids={lesson.id for lesson in self._lessons},
+            lesson_ids={lesson.id for lesson in self.lessons},
         )
         return AnalystReview(
             result.status,

@@ -386,6 +386,14 @@ class Idea(Base):
     # What the plan shows besides the columns above: name, sector, position in the list,
     # facts behind the setup, size factors, corrections to the AI's levels.
     details: Mapped[Any | None] = mapped_column(JSONText)
+    # What happened after the plan, measured on the daily bars (learning, calibration):
+    # target, stop, expired, open or not_filled; whether the first target came before
+    # the stop; the result in R following the exit rules; the best R reached.
+    outcome: Mapped[str | None] = mapped_column(Text)
+    outcome_hit: Mapped[bool | None] = mapped_column(Boolean)
+    outcome_r: Mapped[float | None] = mapped_column(Float)
+    outcome_best_r: Mapped[float | None] = mapped_column(Float)
+    outcome_day: Mapped[date | None] = mapped_column(Date)
 
 
 class Position(Base):
@@ -554,6 +562,11 @@ class Lesson(Base):
     confidence: Mapped[float] = mapped_column(Float, nullable=False, server_default=text("0"))
     proposed_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
     activated_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # When it stopped counting (retired or refuted), and why, in Spanish.
+    closed_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    note: Mapped[str | None] = mapped_column(Text)
+    # Pinned by the user: an active lesson that is not retired automatically.
+    pinned: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("0"))
 
 
 class LessonCase(Base):

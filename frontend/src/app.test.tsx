@@ -41,7 +41,7 @@ const dashboard: Dashboard = {
   ],
   shadows: [],
   closed: [{ position_id: 2, idea_id: 2, ticker: "OLD", kind: "real", setup: "RUPTURA", closed_at: "2026-11-20T20:00:00Z", closed_at_label: "20/11 15:00 NY", net_usd: 34, r_multiple: 2, reason: "alcanzó objetivo" }],
-  lessons: { learning: [], learned: [], explanation: "No influye en ninguna decisión." },
+  lessons: { learning: [], learned: [], closed: [], explanation: "No influye en ninguna decisión." },
   flow: { sources: [], layers: [], engine: { id: "motor", label: "Motor de datos", status: "NORMAL" }, pipeline: [], plan_published_at: null },
   controls: { controls: [{ id: "C01", name: "Datos frescos" }], rows: [{ ticker: "RYAN", verdict: "COMPRAR", results: { C01: { result: "pass", reason: "calidad 1.00" } } }] },
   generated_at: "2026-11-24T15:16:00Z",
