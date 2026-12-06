@@ -4,7 +4,7 @@ import { api, type MissedIdea, type Performance, type ReliabilityBand, type Stat
 import { useFetch } from "../live";
 import * as f from "../format";
 import { Money, Words } from "../privacy";
-import { Empty, Panel, Stat } from "../components/ui";
+import { Empty, Panel, Pill, Stat } from "../components/ui";
 
 function StatsRow({ label, stats }: { label: string; stats: Stats }) {
   return (
@@ -192,6 +192,52 @@ function MissedPanel({ missed }: { missed: MissedIdea[] }) {
   );
 }
 
+function GatePanel() {
+  const { data, error, loading } = useFetch(() => api.gate(), []);
+  const hint =
+    "Después de al menos 4 semanas siguiendo las ideas sin dinero real, todas deben cumplirse. Los umbrales son fijos: no se relajan si los números decepcionan.";
+  if (loading) return <Panel id="puerta" title="Puerta para dinero real" hint={hint}><div className="h-32 animate-pulse rounded-xl bg-deep/60" /></Panel>;
+  if (error || !data) return <Panel id="puerta" title="Puerta para dinero real" hint={hint}><Empty>{error ?? "sin datos"}</Empty></Panel>;
+  return (
+    <Panel
+      id="puerta"
+      title="Puerta para dinero real"
+      hint={hint}
+      aside={<Pill tone={data.open ? "ok" : "warn"}>{data.open ? "abierta" : `${data.met} de ${data.total}`}</Pill>}
+    >
+      <ul className="divide-y divide-line-soft/60">
+        {data.criteria.map((c) => (
+          <li key={c.key} className="flex items-start gap-3 py-2">
+            <span aria-hidden="true" className={`mt-0.5 w-4 text-center font-semibold ${c.passed ? "text-gain" : "text-loss"}`}>
+              {c.passed ? "✓" : "✗"}
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                <span className="font-medium">
+                  {c.label}
+                  <span className="sr-only">{c.passed ? ": se cumple" : ": no se cumple"}</span>
+                </span>
+                <span className="text-[12px] text-muted">necesita {c.needed}</span>
+              </div>
+              <div className="num text-[13px] text-soft"><Words>{c.value}</Words></div>
+              {c.note ? <div className="text-[12px] text-muted"><Words>{c.note}</Words></div> : null}
+            </div>
+          </li>
+        ))}
+      </ul>
+      <p className={`mt-3 text-[14px] ${data.open ? "text-gain" : "text-text"}`}>{data.verdict}</p>
+      <details className="mt-3">
+        <summary className="cursor-pointer text-[13px] text-accent">Reporte honesto contra SPY</summary>
+        <ul className="mt-2 list-disc space-y-1 pl-5 text-[13px] text-soft">
+          {data.report.map((line, i) => (
+            <li key={i}><Words>{line}</Words></li>
+          ))}
+        </ul>
+      </details>
+    </Panel>
+  );
+}
+
 export default function PerformancePage() {
   const { data, error, loading } = useFetch(() => api.performance(), []);
   if (loading) return <Panel id="rendimiento" title="Rendimiento"><div className="h-40 animate-pulse rounded-xl bg-deep/60" /></Panel>;
@@ -213,6 +259,7 @@ export default function PerformancePage() {
         </div>
         <p className="mt-3 text-[13px] text-muted">{data.note}</p>
       </Panel>
+      <GatePanel />
       <Suspense fallback={<Panel id="curva" title="Curva de capital"><div className="h-64 animate-pulse rounded-xl bg-deep/60" /></Panel>}>
         <EquityPanel version="rendimiento" />
       </Suspense>

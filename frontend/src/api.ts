@@ -330,6 +330,26 @@ export interface Performance {
   note: string;
 }
 
+export interface GateCriterion {
+  key: string;
+  label: string;
+  needed: string;
+  value: string;
+  passed: boolean;
+  note: string;
+}
+
+export interface Gate {
+  as_of: string;
+  start: string | null;
+  open: boolean;
+  met: number;
+  total: number;
+  verdict: string;
+  criteria: GateCriterion[];
+  report: string[];
+}
+
 export interface Equity {
   series: { day: string; real: number | null; system: number | null; spy: number | null; equity_real_usd: number | null }[];
   marks: { day: string; side: "buy" | "sell"; ticker: string; gain: boolean | null }[];
@@ -419,6 +439,7 @@ export const api = {
   dashboard: () => get<Dashboard>("/dashboard"),
   equity: () => get<Equity>("/equity"),
   performance: () => get<Performance>("/performance"),
+  gate: () => get<Gate>("/gate"),
   history: (ticker: string, offset: number) =>
     get<{ total: number; ideas: HistoryRow[] }>(
       `/history?limit=50&offset=${offset}${ticker ? `&ticker=${encodeURIComponent(ticker)}` : ""}`,

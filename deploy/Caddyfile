@@ -1,0 +1,18 @@
+# Caddy: the only door from the internet. It gets and renews the HTTPS certificate of
+# VERTICE_DOMAIN by itself (Let's Encrypt) and hands everything to the API, which asks
+# for the dashboard's password. Without a domain it answers on https://localhost.
+{$VERTICE_DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+
+	# The API, the dashboard and its live channel (WebSocket).
+	reverse_proxy backend:8000
+}

@@ -338,6 +338,17 @@ class DataConfig(_Section):
         return self
 
 
+class OpsConfig(_Section):
+    """Running on the server: backups and the alerts when a piece stops."""
+
+    # Daily backups of the database that are kept (ROADMAP section 15: 14).
+    backup_keep: int = Field(default=14, ge=1)
+    # Without a heartbeat of the worker (or an answer of the API) for this long, alert.
+    stale_minutes: int = Field(default=5, ge=2)
+    # How often the worker tells the outside monitor "still alive", when one is set.
+    ping_every_minutes: int = Field(default=5, ge=1)
+
+
 class AppConfig(_Section):
     system: SystemConfig
     capital: CapitalConfig
@@ -353,6 +364,7 @@ class AppConfig(_Section):
     learning: LearningConfig
     notify: NotifyConfig
     data: DataConfig
+    ops: OpsConfig = Field(default_factory=OpsConfig)
     fomc_dates: list[date]
 
 
@@ -399,6 +411,9 @@ class Secrets(BaseSettings):
     banxico_token: SecretStr | None = None
     # The password of the dashboard. Without it nobody can log in.
     dashboard_password: SecretStr | None = None
+    # The outside monitor's address (e.g. healthchecks.io): whoever has it can fake the
+    # "still alive" pings, so it is kept like a key.
+    healthcheck_ping_url: SecretStr | None = None
 
     @field_validator("*", mode="before")
     @classmethod

@@ -177,6 +177,12 @@ data:
     - {name: PIB, fred_release_id: 53, time_et: "08:30", impact: high}
   fomc_time_et: "14:00"
 
+# Servidor: respaldos y avisos cuando algo deja de responder.
+ops:
+  backup_keep: 14            # respaldos diarios de la base que se conservan
+  stale_minutes: 5           # sin latido del worker o sin respuesta de la API por más de esto: alerta
+  ping_every_minutes: 5      # cada cuánto avisa "sigo vivo" al monitor externo (HEALTHCHECK_PING_URL)
+
 # Días de decisión del FOMC (segundo día de cada reunión), de federalreserve.gov.
 # Las de 2027 son tentativas hasta que la Fed las confirme.
 fomc_dates:

@@ -17,7 +17,7 @@ Es un experimento educativo y medible, no asesoría financiera. La especificaci�
 | 6 | Vigilante: 11 reglas de salida, alertas sin duplicados, Telegram con botones, precios en vivo y programador diario | Terminada |
 | 7 | Dashboard en vivo: cabecera, flujo de nodos, Plan del día con botones, posiciones, alertas, curva de capital, lecciones y páginas de rendimiento, historial, configuración y registro | Terminada |
 | 8 | Aprendizaje y métricas: revisión nocturna, resultado de cada idea, calibración de la IA (Brier e isotónica), lecciones con evidencia que impone la base de datos y Rendimiento contra SPY | Terminada |
-| 9 | Despliegue y periodo en papel | Pendiente |
+| 9 | Despliegue y periodo en papel: Docker con Caddy y HTTPS, respaldos diarios, avisos si algo se cae, Claude Code en el servidor y puerta para dinero real | Construida; falta desplegarla en tu VPS y 4 semanas en papel |
 
 ## Cómo correrlo en local
 
@@ -123,7 +123,29 @@ Con `make dev` corriendo, el plan y las confirmaciones están en la API:
 
 El sistema nunca envía órdenes: solo registra lo que tú le dices que hiciste.
 
+Respaldo de la base cuando quieras (el worker hace uno solo cada día a las 17:30 NY; se conservan 14):
+
+```bash
+make backup
+```
+
+Puerta para usar dinero real: la lista de criterios del periodo en papel y el reporte honesto contra SPY (también está en Rendimiento):
+
+```bash
+make gate
+```
+
 `make` sin argumentos lista todos los comandos.
+
+## Despliegue en tu VPS
+
+Todo corre con Docker: Caddy (HTTPS automático), la API con el dashboard y el worker. En el servidor basta un comando:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Luzore/Vertice/main/deploy/install.sh | sudo bash
+```
+
+Después, `make ai-login` (sesión de Claude Code), `make server-check` y `make server-data`. La guía completa, con el monitor externo, los respaldos, qué hacer si algo se cae y la puerta para dinero real, está en [`docs/despliegue.md`](docs/despliegue.md).
 
 ## Dónde está cada cosa
 
@@ -137,7 +159,10 @@ El sistema nunca envía órdenes: solo registra lo que tú le dices que hiciste.
 - `runs/`: dossiers enviados a la IA, la carpeta vacía desde la que corre (`ai_sandbox/`) y los reportes de replay. No se sube a git.
 - `backend/replay/`: corre días pasados con reloj simulado y compara el resultado con SPY.
 - `backend/notify/`: mensajes y bot de Telegram.
-- `backend/scheduler.py`: el proceso que lanza las tareas del día y el vigilante.
+- `backend/scheduler.py`: el proceso que lanza las tareas del día, el vigilante y el latido que vigila la API.
+- `backend/ops/`: respaldos diarios de la base y avisos cuando el worker o el dashboard dejan de responder.
+- `backend/learning/gate.py`: la puerta para usar dinero real.
+- `deploy/` y `docker-compose.yml`: Caddy, el script de instalación del VPS y los servicios.
 - `backend/db/`: tablas y migraciones. La base vive en `data/vertice.db`.
 - `data/raw/`: respuestas crudas de las fuentes, comprimidas, por 30 días.
 - `backend/tests/`: tests de cada pieza.

@@ -800,6 +800,9 @@ def test_weekly_summary(busy):
     ]
     assert "Calibración re-entrenada (p encogida hacia 50%, 0 resultados)." in text
     assert "Lecciones en vigor: 0 · hipótesis a prueba: 0." in text
+    assert text.splitlines()[-1] == (
+        "Puerta para dinero real: cerrada (0 de 7 criterios). Detalle en Rendimiento."
+    )
 
 
 # --- the scheduler -----------------------------------------------------------------------------

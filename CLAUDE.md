@@ -102,6 +102,12 @@ Cualquier cambio de código que rompa estas reglas es un bug, aunque "funcione".
 - **2026-11-25 · Brier en Rendimiento.** Solo el de la probabilidad que dio la IA. No se muestra un Brier "después de calibrar" porque se mediría con los mismos resultados con que se entrenó y se vería mejor de lo que es.
 - **2026-11-25 · Sin mirar el futuro.** El resultado de una idea solo usa barras hasta el día del reloj, también en replay y en los tests.
 
+- **2026-12-06 · Respaldos.** A las 17:30 NY, después de la revisión nocturna (el ROADMAP lo pone en el cierre de las 16:15), para que la copia incluya el día completo. Copia en línea de SQLite revisada con `integrity_check`, comprimida, en `data/backups/`; se conservan 14. Restaurar guarda la base anterior al lado y rechaza una copia dañada.
+- **2026-12-06 · Avisos si algo se cae.** El worker deja un latido en la base cada minuto; sin latido por 5 minutos el dashboard pasa a PRECAUCIÓN y la API avisa por Telegram (una vez por caída, y otra al volver). El worker pregunta a la API cada minuto y avisa igual si no responde. Con `HEALTHCHECK_PING_URL`, el worker avisa "sigo vivo" a un monitor externo cada 5 minutos mientras ambos responden: es lo que avisa si cae el servidor entero. `/api/health?strict=1` responde 503 si la base o el worker fallan.
+- **2026-12-06 · Despliegue.** Docker Compose con Caddy (HTTPS automático para `VERTICE_DOMAIN`); la API solo escucha en el servidor. Claude Code va dentro de la imagen con versión fijada y su sesión se guarda en un volumen (`make ai-login`). Los registros rotan. Sin sesión de Claude, la respuesta de la IA cuenta como "no disponible" y el plan sale sin IA diciendo que corras `make ai-login`.
+- **2026-12-06 · Puerta para dinero real.** Umbrales fijos en el código, no en `config.yaml`. El periodo en papel empieza con el primer Plan del día y dura al menos 28 días. La caída máxima es la peor entre la cuenta real y el sistema. "Dos semanas sin incidentes" = ninguno abierto y ninguno abierto o resuelto en los últimos 14 días. El reporte honesto se cumple con datos del periodo; dice si SPY rindió más y el intervalo de 95% de la expectativa, sin bloquear por eso. El resumen semanal dice cuántos criterios se cumplen.
+- **2026-12-06 · Variables privadas.** El proceso de la IA no recibe ninguna variable secreta de `.env` (tampoco la contraseña del dashboard ni la dirección del monitor).
+
 ## Comandos
 
 Desde la raíz del repo (requiere `uv` y `make`):
@@ -123,6 +129,10 @@ Desde la raíz del repo (requiere `uv` y `make`):
 - `make close`: cierre del día: sombras, reglas de salida sobre las sombras y capital del día.
 - `make nightly`: revisión nocturna: resultados de las ideas, calibración, Brier del día, hipótesis nuevas de la IA y evaluación de lecciones. `AI=simulated` o `AI=none` no gastan consultas.
 - `make weekly`: resumen semanal contra SPY; re-entrena la calibración.
+- `make gate`: puerta para usar dinero real (criterios del periodo en papel y reporte honesto contra SPY).
+- `make backup`: respaldo inmediato de la base (se conservan 14 en `data/backups/`).
+
+En el servidor (Docker, guía en `docs/despliegue.md`): `make up`, `make down`, `make status`, `make logs`, `make update`, `make ai-login`, `make ai-status`, `make server-check`, `make server-data`, `make server-backup` y `make server-gate`.
 
 Los módulos del backend se ejecutan desde `backend/` (por ejemplo `cd backend && uv run python -m collectors.check`).
 

@@ -26,10 +26,11 @@ from sqlalchemy.orm import Session
 from core import clock
 from core.settings import AppConfig
 from db import models
+from db.session import session_scope
 from engine import metrics, states
 from engine.ai_client import TASK_LESSONS
 from engine.ai_gateway import AIGateway
-from learning import calibration, lessons, outcomes
+from learning import calibration, gate, lessons, outcomes
 
 STATS_WINDOW_DAYS = 90
 MISSED_WINDOW_DAYS = 7
@@ -304,6 +305,8 @@ def weekly_summary(engine: Engine, config: AppConfig, *, day: date | None = None
             "El freno semanal está activo: con este resumen leído, puedes reactivar las compras "
             "desde el dashboard."
         )
+    with session_scope(engine) as session:
+        lines.append(gate.evaluate(session, day).summary_line() + " Detalle en Rendimiento.")
     return "\n".join(lines)
 
 

@@ -11,6 +11,7 @@ import json
 from datetime import datetime, time, timedelta
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import Engine, func, select
 from sqlalchemy.orm import Session
@@ -24,6 +25,7 @@ from engine import watcher as watching
 from engine.ai_gateway import DatabaseLedger, budget_status
 from engine.risk_profile import profile_for
 from learning import calibration, outcomes
+from ops import watchdog
 
 STATE_LABELS = {
     "NORMAL": "NORMAL",
@@ -137,6 +139,16 @@ def system_state(session: Session, engine: Engine, config: AppConfig) -> dict:
     ]
     if feed_down:
         problems.append(f"Sin precios en vivo para el vigilante: {feed.message}")
+    worker = watchdog.worker_state(session, now, timedelta(minutes=config.ops.stale_minutes))
+    worker_silent = worker.status == "stale"
+    if worker_silent:
+        # First: without the worker nobody watches the stops.
+        problems.insert(
+            0,
+            "El worker no da señales desde "
+            f"{watchdog.since_label(worker.last_beat, now, ZoneInfo(config.system.timezone_user))}"
+            ": sin él no hay vigilante de stops, ni Plan del día, ni Telegram",
+        )
 
     critical_down = any(
         s.critical and s.status in ("error", "stale", "not_configured") for s in health.sources
@@ -145,7 +157,14 @@ def system_state(session: Session, engine: Engine, config: AppConfig) -> dict:
         state = "PAUSA"
     elif critical_down:
         state = "DATOS_CAIDOS"
-    elif incidents or failed or feed_down or silent or health.state == "PRECAUCION":
+    elif (
+        incidents
+        or failed
+        or feed_down
+        or silent
+        or worker_silent
+        or (health.state == "PRECAUCION")
+    ):
         state = "PRECAUCION"
     elif config.ai.enabled and ai["state"] == "SIN_CUOTA":
         state = "SIN_CUOTA_IA"
@@ -179,12 +198,18 @@ def system_state(session: Session, engine: Engine, config: AppConfig) -> dict:
         )
     elif state == "PRECAUCION":
         text = f"Precaución: {problems[0]}."
-        action = (
-            "Revisa el incidente y márcalo como resuelto cuando la base refleje lo que pasó "
-            "de verdad."
-            if incidents
-            else "El sistema sigue funcionando con lo que tiene; revisa el detalle en Registro."
-        )
+        if worker_silent:
+            action = (
+                "Vigila tus stops en el bróker y revisa el servidor (docs/despliegue.md, "
+                "«Si algo se cae»)."
+            )
+        elif incidents:
+            action = (
+                "Revisa el incidente y márcalo como resuelto cuando la base refleje lo que "
+                "pasó de verdad."
+            )
+        else:
+            action = "El sistema sigue funcionando con lo que tiene; revisa el detalle en Registro."
     elif state == "SIN_CUOTA_IA":
         text = (
             f"Sin cuota de IA: se usaron {ai['used']} de {ai['limit']} consultas hoy. El plan sale "
@@ -209,6 +234,7 @@ def system_state(session: Session, engine: Engine, config: AppConfig) -> dict:
         "text": text,
         "action": action,
         "problems": problems,
+        "worker": worker.as_dict(),
         "incidents": [
             {"component": row.component, "message": row.message, "since": _iso(row.updated_at)}
             for row in incidents

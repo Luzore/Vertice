@@ -187,6 +187,25 @@ def test_an_exhausted_account_is_recognized():
     assert response.quota_exhausted is True
 
 
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Not logged in · Please run /login",  # what 2.1.332 prints without a login
+        "Invalid API key · Please run /login",
+        "OAuth token has expired. Please obtain a new token or refresh your existing token.",
+    ],
+)
+def test_claude_code_without_a_login_says_how_to_log_in(said):
+    output = {**CLI_OUTPUT, "is_error": True, "subtype": "success", "result": said}
+
+    response = parse_cli_output(json.dumps(output))
+
+    assert response.status == "unavailable"  # the gateway does not retry it
+    assert response.error.startswith("Claude Code no tiene sesión iniciada: en el servidor corre")
+    assert "make ai-login" in response.error and said[:40] in response.error
+    assert response.quota_exhausted is False
+
+
 def test_cli_command_follows_the_roadmap(tmp_path):
     command = ClaudeCLI(tmp_path / "sandbox").command(request(schema={"type": "object"}))
 
@@ -223,6 +242,8 @@ def test_api_key_mode_adds_bare_and_passes_the_key_only_to_the_ai(tmp_path, monk
     monkeypatch.setenv("ALPACA_API_SECRET", "alpaca-secret-value")
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:telegram")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "key-from-the-shell")
+    monkeypatch.setenv("DASHBOARD_PASSWORD", "clave-del-dashboard")
+    monkeypatch.setenv("HEALTHCHECK_PING_URL", "https://hc-ping.example/secreto")
     monkeypatch.setenv("HTTPS_PROXY", "http://proxy:8080")
 
     with_key = ClaudeCLI(tmp_path / "sandbox", api_key="sk-ant-test")
@@ -232,8 +253,9 @@ def test_api_key_mode_adds_bare_and_passes_the_key_only_to_the_ai(tmp_path, monk
     assert with_key.environment()["ANTHROPIC_API_KEY"] == "sk-ant-test"
     assert "ANTHROPIC_API_KEY" not in subscription.environment()
     for env in (with_key.environment(), subscription.environment()):
-        assert "ALPACA_API_SECRET" not in env
-        assert "TELEGRAM_BOT_TOKEN" not in env
+        for private in ("ALPACA_API_SECRET", "TELEGRAM_BOT_TOKEN", "DASHBOARD_PASSWORD",
+                        "HEALTHCHECK_PING_URL"):  # fmt: skip
+            assert private not in env
         assert env["HTTPS_PROXY"] == "http://proxy:8080"
 
 

@@ -1,10 +1,42 @@
-# VERTICE services: the API (backend) and the worker that runs the daily tasks and the
-# watcher. The frontend arrives in Phase 7 and Caddy (HTTPS + password) in Phase 9.
+# VERTICE services (ROADMAP section 17, phase 9):
+#
+# * caddy: the only door from the internet, with HTTPS (Let's Encrypt) for VERTICE_DOMAIN;
+# * backend: the API and the dashboard, behind the dashboard's password;
+# * worker: the daily tasks, the watcher of the stops, Telegram and the backups.
+#
+# The API and the worker watch each other and alert by Telegram when the other one stops;
+# the worker also pings the outside monitor (HEALTHCHECK_PING_URL) while both answer.
+# Logs rotate (5 files of 10 MB per service) so they never fill the server's disk.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
+  caddy:
+    image: caddy:2.11
+    logging: *logging
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      # Without a domain it answers on https://localhost with a certificate of its own.
+      VERTICE_DOMAIN: ${VERTICE_DOMAIN:-localhost}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - backend
+    restart: unless-stopped
+
   backend:
     build:
       context: .
       dockerfile: backend/Dockerfile
+    logging: *logging
     # Secrets come from .env and are never baked into the image. The file is
     # optional: without keys the system starts and marks each source as not configured.
     env_file:
@@ -12,10 +44,18 @@ services:
         required: false
     environment:
       DATABASE_URL: sqlite:////app/data/vertice.db
+      # Caddy is the proxy in front: trust what it says about the visitor (https, IP).
+      FORWARDED_ALLOW_IPS: "*"
+      # Alert by Telegram when the worker stops beating.
+      VERTICE_WATCHDOG: "1"
     volumes:
       - ./config:/app/config:ro
+      - ./prompts:/app/prompts:ro
+      - ./schemas:/app/schemas:ro
       - vertice-data:/app/data
-    # Reachable from this machine only. Nothing is public until Phase 9.
+      - vertice-runs:/app/runs
+      - vertice-home:/home/vertice
+    # From this machine only (an SSH tunnel works); from outside, through Caddy.
     ports:
       - "127.0.0.1:8000:8000"
     restart: unless-stopped
@@ -30,24 +70,29 @@ services:
       retries: 3
       start_period: 20s
 
-  # Scheduler and watcher: daily tasks, live prices, sell alerts and Telegram.
+  # Scheduler and watcher: daily tasks, live prices, sell alerts, Telegram and backups.
   # It shares the database with the backend and starts once that one has migrated it.
   worker:
     build:
       context: .
       dockerfile: backend/Dockerfile
     command: ["python", "-m", "scheduler"]
+    logging: *logging
     env_file:
       - path: .env
         required: false
     environment:
       DATABASE_URL: sqlite:////app/data/vertice.db
+      # Alert by Telegram when the dashboard stops answering.
+      VERTICE_API_URL: http://backend:8000
     volumes:
       - ./config:/app/config:ro
       - ./prompts:/app/prompts:ro
       - ./schemas:/app/schemas:ro
       - vertice-data:/app/data
       - vertice-runs:/app/runs
+      # Claude Code's login (make ai-login), shared with the backend's "Explícame".
+      - vertice-home:/home/vertice
     depends_on:
       backend:
         condition: service_healthy
@@ -56,3 +101,6 @@ services:
 volumes:
   vertice-data:
   vertice-runs:
+  vertice-home:
+  caddy-data:
+  caddy-config:

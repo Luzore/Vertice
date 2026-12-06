@@ -7,6 +7,8 @@ itself, served as static files.
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -26,6 +28,9 @@ from db.session import get_engine, session_scope
 from engine.confirmations import ConfirmationError, NotFound
 from engine.plan_store import PlanLocked
 from engine.states import InvalidTransition
+from ops import watchdog
+
+WATCH_EVERY_S = 60
 
 
 @asynccontextmanager
@@ -49,10 +54,34 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     except SQLAlchemyError as exc:
         get_logger(__name__).warning("source_status_not_recorded", error=str(exc))
     live.feed.start()
+    watch = None
+    if watchdog.api_watch_enabled():
+        watch = asyncio.create_task(_watch_worker(config, secrets))
     try:
         yield
     finally:
         await live.feed.stop()
+        if watch is not None:
+            watch.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await watch
+
+
+async def _watch_worker(config: settings.AppConfig, secrets: settings.Secrets) -> None:
+    """Every minute, whether the worker still beats; a Telegram alert when it stops."""
+    send, close = watchdog.telegram_sender(config, secrets)
+    watch = watchdog.WorkerWatch(get_engine(), config, send)
+    log = get_logger(__name__)
+    log.info("worker_watch_started")
+    try:
+        while True:
+            try:
+                await watch.check()
+            except Exception as error:  # the watch must outlive a bad minute
+                log.warning("worker_watch_failed", error=type(error).__name__)
+            await asyncio.sleep(WATCH_EVERY_S)
+    finally:
+        await close()
 
 
 def create_app() -> FastAPI:

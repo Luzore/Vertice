@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api, type Lesson, type Performance } from "./api";
+import { api, type Gate, type Lesson, type Performance } from "./api";
 import PerformancePage from "./pages/Performance";
 import { LessonsPanel, effectLabel } from "./panels/Lessons";
 import { PrivacyProvider } from "./privacy";
@@ -22,6 +22,16 @@ const performance = {
   note: "barras diarias",
 } as unknown as Performance;
 
+const gate: Gate = {
+  as_of: "2026-12-15", start: "2026-11-10", open: false, met: 6, total: 7,
+  verdict: "Todavía no: se cumplen 6 de 7 criterios. Falta: brier de la ia. Sigue en papel.",
+  criteria: [
+    { key: "period", label: "Periodo en papel", needed: "≥ 4 semanas", value: "35 días, 25 de mercado (desde el 2026-11-10)", passed: true, note: "" },
+    { key: "brier", label: "Brier de la IA", needed: "< 0.24", value: "0.250 en 60 ideas", passed: false, note: "Decir siempre 50% da 0.250; más bajo es mejor." },
+  ],
+  report: ["Periodo: del 2026-11-10 al 2026-12-15.", "Comprar SPY y no hacer nada habría rendido más."],
+};
+
 const lesson: Lesson = {
   id: "L-001", kind: "pattern", statement: "Las rupturas en NEUTRAL terminan en stop", scope: { setup: "RUPTURA", regime: "NEUTRAL" },
   test: { metric: "hit_stop_before_target", holds_if: "== true" }, effect: { type: "screener_weight", component: "calidad_setup", delta: -5 },
@@ -35,6 +45,7 @@ afterEach(() => vi.restoreAllMocks());
 describe("performance page", () => {
   it("shows the Brier score, the reliability table and the missed opportunities", async () => {
     vi.spyOn(api, "performance").mockResolvedValue(performance);
+    vi.spyOn(api, "gate").mockResolvedValue(gate);
     render(
       <PrivacyProvider>
         <MemoryRouter>
@@ -50,6 +61,29 @@ describe("performance page", () => {
     expect(screen.getByText("LOW")).toBeTruthy();
     expect(screen.getByText("puntaje 40")).toBeTruthy();
     expect(await screen.findByText("curva contra SPY")).toBeTruthy();
+  });
+});
+
+describe("gate to real money", () => {
+  it("lists every criterion, what it needs and the honest report", async () => {
+    vi.spyOn(api, "performance").mockResolvedValue(performance);
+    vi.spyOn(api, "gate").mockResolvedValue(gate);
+    render(
+      <PrivacyProvider>
+        <MemoryRouter>
+          <PerformancePage />
+        </MemoryRouter>
+      </PrivacyProvider>,
+    );
+    expect(await screen.findByText("Puerta para dinero real")).toBeTruthy();
+    expect(screen.getByText("6 de 7")).toBeTruthy();
+    expect(screen.getByText("Periodo en papel")).toBeTruthy();
+    expect(screen.getByText(": no se cumple")).toBeTruthy();
+    expect(screen.getByText("0.250 en 60 ideas")).toBeTruthy();
+    expect(screen.getByText("necesita < 0.24")).toBeTruthy();
+    expect(screen.getByText(gate.verdict)).toBeTruthy();
+    expect(screen.getByText("Reporte honesto contra SPY")).toBeTruthy();
+    expect(screen.getByText("Comprar SPY y no hacer nada habría rendido más.")).toBeTruthy();
   });
 });
 

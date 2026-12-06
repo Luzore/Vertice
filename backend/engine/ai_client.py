@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
+from core.settings import Secrets
 from engine import sentiment
 from engine.dossier import extract_json_blocks
 
@@ -37,21 +38,19 @@ TASKS = (TASK_ANALYST, TASK_POSITION_REVIEW, TASK_NEWS, TASK_LESSONS, TASK_EXPLA
 
 MAX_TURNS = 3
 _ERROR_TEXT_LIMIT = 300
-# Variables of this project that the AI process has no reason to see.
-_PRIVATE_ENV = (
-    "ALPACA_API_KEY",
-    "ALPACA_API_SECRET",
-    "FINNHUB_API_KEY",
-    "FRED_API_KEY",
-    "SEC_USER_AGENT",
-    "TELEGRAM_BOT_TOKEN",
-    "TELEGRAM_CHAT_ID",
-    "MASSIVE_API_KEY",
-    "BANXICO_TOKEN",
-    "VPS_HOST",
-    "VPS_USER",
-    "VPS_SSH_KEY_PATH",
-    "DATABASE_URL",
+# Variables of this project that the AI process has no reason to see: every secret of
+# .env (the Anthropic key is handled on its own) and where the server and the data are.
+_PRIVATE_ENV = frozenset(
+    {name.upper() for name in Secrets.model_fields if name != "anthropic_api_key"}
+    | {"VPS_HOST", "VPS_USER", "VPS_SSH_KEY_PATH", "DATABASE_URL", "VERTICE_DOMAIN"}
+)
+# Claude Code without a valid login (never signed in, or the session expired).
+_LOGIN_PATTERN = re.compile(
+    r"not logged in|run /login|invalid api key|token has expired|authentication_error", re.I
+)
+NO_LOGIN = (
+    "Claude Code no tiene sesión iniciada: en el servidor corre «make ai-login» "
+    "(docs/despliegue.md)"
 )
 _QUOTA_PATTERN = re.compile(
     r"usage limit|rate limit|hit your limit|limit reached|out of (extra )?usage|quota", re.I
@@ -122,6 +121,9 @@ def parse_cli_output(stdout: str) -> AIResponse:
     }
     if payload.get("is_error") or payload.get("subtype") not in (None, "success"):
         detail = str(payload.get("result") or payload.get("subtype") or "error sin detalle")
+        if _LOGIN_PATTERN.search(detail):
+            # Retrying cannot help until somebody logs in.
+            return AIResponse("unavailable", error=f"{NO_LOGIN}. Dijo: {detail[:120]}", **common)
         return AIResponse(
             "error",
             error=f"Claude Code devolvió un error: {detail[:_ERROR_TEXT_LIMIT]}",

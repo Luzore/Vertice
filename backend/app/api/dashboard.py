@@ -18,7 +18,7 @@ from engine import overview, plan_store, runtime_config
 from engine.ai_analyst import build_gateway, runs_dir
 from engine.ai_client import TASK_EXPLAIN
 from engine.ai_gateway import AIGateway
-from learning import lessons
+from learning import gate, lessons
 
 public = APIRouter()
 router = APIRouter(dependencies=[Depends(auth.require_session)])
@@ -98,6 +98,13 @@ def equity() -> dict:
 def performance() -> dict:
     with session_scope(get_engine()) as session:
         return overview.performance(session)
+
+
+@router.get("/gate")
+def money_gate() -> dict:
+    """The gate to use real money after the paper period (ROADMAP phase 9)."""
+    with session_scope(get_engine()) as session:
+        return gate.evaluate(session).as_dict()
 
 
 @router.get("/history")

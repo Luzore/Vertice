@@ -1,6 +1,7 @@
 # VERTICE developer commands. Run `make` to list them.
 .DEFAULT_GOAL := help
-.PHONY: help install migrate dev worker frontend frontend-dev test check telegram-test data replay preview plan recheck close nightly weekly lint format
+.PHONY: help install migrate dev worker frontend frontend-dev test check telegram-test data replay preview plan recheck close nightly weekly gate backup lint format
+.PHONY: up down status logs update ai-login ai-status server-check server-data server-backup server-gate
 
 BACKEND := backend
 UV_RUN := cd $(BACKEND) && uv run --frozen
@@ -61,6 +62,12 @@ nightly: migrate ## Nightly review: outcomes, calibration and lessons: make nigh
 weekly: migrate ## Weekly summary against SPY (the calibration is trained again)
 	$(UV_RUN) python -m learning.nightly weekly
 
+gate: migrate ## Gate to real money: the paper period's checklist and the honest report vs SPY
+	$(UV_RUN) python -m learning.gate
+
+backup: migrate ## Back up the database now (the newest 14 are kept, in data/backups)
+	$(UV_RUN) python -m ops.backup now
+
 lint: ## Check code style and common mistakes (and the dashboard's types)
 	$(UV_RUN) ruff check .
 	$(UV_RUN) ruff format --check .
@@ -69,3 +76,42 @@ lint: ## Check code style and common mistakes (and the dashboard's types)
 format: ## Rewrite the code in the project's style
 	$(UV_RUN) ruff format .
 	$(UV_RUN) ruff check --fix .
+
+# --- on the server (VPS): everything runs in Docker -------------------------------------------
+
+up: ## Server: build and start Caddy (HTTPS), the API and the worker
+	docker compose up -d --build
+
+down: ## Server: stop everything (the database and the logins stay in their volumes)
+	docker compose down
+
+status: ## Server: state of each service and of the worker's heartbeat
+	docker compose ps
+	@curl -fsS http://127.0.0.1:8000/api/health || echo "La API no responde en este servidor."
+
+logs: ## Server: follow the logs of every service (Ctrl+C to leave)
+	docker compose logs -f --tail=200
+
+update: ## Server: bring the latest version and restart it
+	git pull --ff-only
+	docker compose up -d --build
+
+ai-login: ## Server: log in to Claude Code once (the AI analyst uses your subscription)
+	@echo "Abre el enlace que aparece, inicia sesión con tu cuenta de Claude y pega aquí el código."
+	docker compose exec worker claude auth login --claudeai
+
+ai-status: ## Server: whether Claude Code has a session
+	docker compose exec -T worker claude auth status --text
+
+server-check: ## Server: test every data source and send a test message to Telegram
+	docker compose exec -T worker python -m collectors.check
+	docker compose exec -T worker python -m notify.check
+
+server-data: ## Server: download the universe, two years of daily bars and macro data
+	docker compose exec -T worker python -m engine.ingest all
+
+server-backup: ## Server: back up the database now (also runs by itself every day at 17:30 NY)
+	docker compose exec -T worker python -m ops.backup now
+
+server-gate: ## Server: gate to real money, same as the panel in Rendimiento
+	docker compose exec -T worker python -m learning.gate

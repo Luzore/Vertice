@@ -48,6 +48,7 @@ from engine.watcher import Watcher
 from learning import nightly
 from notify import messages as msg
 from notify.telegram import TelegramBot
+from ops import backup as backups
 
 log = get_logger(__name__)
 
@@ -55,6 +56,8 @@ JOB_PREFIX = "job/"
 FEED_STATUS = "watcher/feed"
 MAX_ATTEMPTS = 3
 WEEKLY_AT = time(10, 0)
+# After the nightly review, so the copy holds the whole day (ROADMAP section 15).
+BACKUP_AT = time(17, 30)
 NEWS_EVERY = timedelta(minutes=5)
 
 
@@ -109,6 +112,8 @@ class Service:
                       lambda s: _at(s, time(23, 59)), self.close),
             DailyTask("nightly", "revisión nocturna", lambda s: _at(s, time(17, 0)),
                       lambda s: _at(s, time(23, 59)), self.nightly),
+            DailyTask("backup", "respaldo de la base", lambda s: _at(s, BACKUP_AT),
+                      lambda s: _at(s, time(23, 59)), self.backup),
         ]  # fmt: skip
 
     # --- bookkeeping of the daily tasks --------------------------------------------------
@@ -331,6 +336,16 @@ class Service:
                 log.warning("universe_refresh_failed", error=type(error).__name__)
                 return "resumen enviado; el universo no se pudo reconstruir"
         return "resumen enviado"
+
+    async def backup(self) -> str | None:
+        """The daily copy of the database; the newest ``ops.backup_keep`` are kept."""
+        made = await asyncio.to_thread(
+            backups.make_backup,
+            day=clock.market_date(clock.now()),
+            url=self.engine.url.render_as_string(hide_password=False),
+            keep=self.config.ops.backup_keep,
+        )
+        return f"{made.path.name} ({made.size_label})"
 
     # --- the watcher's heartbeat ---------------------------------------------------------
 
