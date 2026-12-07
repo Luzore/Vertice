@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import time
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -51,7 +52,9 @@ def client(seeded, db_url, monkeypatch):
         yield test_client
 
 
-def anonymous(db_url, monkeypatch, *, password: str | None = TEST_PASSWORD) -> TestClient:
+def anonymous(
+    db_url, monkeypatch, *, password: str | None = TEST_PASSWORD, address: str = "testclient"
+) -> TestClient:
     monkeypatch.setenv("DATABASE_URL", db_url)
     if password is None:
         monkeypatch.delenv("DASHBOARD_PASSWORD", raising=False)
@@ -61,7 +64,7 @@ def anonymous(db_url, monkeypatch, *, password: str | None = TEST_PASSWORD) -> T
     db_session.get_engine.cache_clear()
     auth.reset_failures()
     migrate.upgrade(db_url)
-    return TestClient(create_app())
+    return TestClient(create_app(), client=(address, 50000))
 
 
 # --- password ----------------------------------------------------------------------------------
@@ -127,7 +130,7 @@ def test_a_forged_or_expired_session_is_refused(db_url, monkeypatch):
         assert client.get("/api/dashboard").status_code == 401
 
 
-def test_five_wrong_passwords_lock_the_login(db_url, monkeypatch):
+def test_five_wrong_passwords_lock_the_login_from_that_address(db_url, monkeypatch):
     with anonymous(db_url, monkeypatch) as client:
         for _ in range(5):
             assert client.post("/api/login", json={"password": "x"}).status_code == 401
@@ -135,7 +138,130 @@ def test_five_wrong_passwords_lock_the_login(db_url, monkeypatch):
         locked = client.post("/api/login", json={"password": TEST_PASSWORD})
 
         assert locked.status_code == 429
-        assert locked.json() == {"detail": "demasiados intentos fallidos: espera unos minutos"}
+        assert locked.json() == {
+            "detail": "demasiados intentos fallidos desde esta conexión: espera unos minutos"
+        }
+
+
+def test_a_stranger_guessing_wrong_does_not_lock_you_out(db_url, monkeypatch):
+    with anonymous(db_url, monkeypatch, address="203.0.113.7") as stranger:
+        for _ in range(5):
+            assert stranger.post("/api/login", json={"password": "x"}).status_code == 401
+        assert stranger.post("/api/login", json={"password": TEST_PASSWORD}).status_code == 429
+
+        you = TestClient(stranger.app, client=("198.51.100.20", 50000))
+        assert you.post("/api/login", json={"password": "typo"}).status_code == 401
+        assert you.post("/api/login", json={"password": TEST_PASSWORD}).status_code == 200
+        assert auth.COOKIE in you.cookies
+
+        # Your login forgets your own typo, not the stranger's attempts.
+        assert stranger.post("/api/login", json={"password": TEST_PASSWORD}).status_code == 429
+        assert auth.locked_out("203.0.113.7") and "198.51.100.20" not in auth._failures  # noqa: SLF001
+
+
+def test_many_failed_logins_at_once_never_break_the_login(monkeypatch):
+    """During an attack wrong passwords arrive from many addresses at the same time, and
+    FastAPI answers each login in its own thread."""
+    import sys
+    import threading
+
+    monkeypatch.setattr(auth, "MAX_ADDRESSES", 50)
+    monkeypatch.setattr(auth, "_failures", {})
+    errors: list[Exception] = []
+
+    def attack(n: int) -> None:
+        for i in range(1000):
+            address = f"10.{n}.{i // 250}.{i % 250}"
+            try:
+                auth.check_password("x", address)
+                auth.locked_out(address)
+                if i % 7 == 0:
+                    auth.reset_failures(address)
+            except Exception as error:
+                errors.append(error)
+
+    interval = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)  # switch threads as often as possible
+    try:
+        threads = [threading.Thread(target=attack, args=(n,)) for n in range(8)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+    finally:
+        sys.setswitchinterval(interval)
+
+    assert errors == []
+    assert len(auth._failures) <= 50  # noqa: SLF001
+
+
+def test_behind_caddy_the_api_sees_each_visitor_by_their_own_address():
+    """The lock per address needs the visitor's real IP: uvicorn takes it from the
+    X-Forwarded-For that Caddy writes, and Caddy ignores one sent by the visitor (it
+    trusts no proxy in front of it), so nobody can pass for another address."""
+    import yaml
+
+    root = Path(__file__).resolve().parents[2]
+    compose = yaml.safe_load((root / "docker-compose.yml").read_text(encoding="utf-8"))
+    backend = compose["services"]["backend"]
+    caddyfile = (root / "deploy" / "Caddyfile").read_text(encoding="utf-8")
+
+    assert backend["environment"]["FORWARDED_ALLOW_IPS"] == "*"
+    assert backend["ports"] == ["127.0.0.1:8000:8000"]  # from outside, only through Caddy
+    assert "trusted_proxies" not in caddyfile and "X-Forwarded-For" not in caddyfile
+
+
+@pytest.mark.parametrize(
+    ("host", "address"),
+    [
+        ("203.0.113.7", "203.0.113.7"),
+        ("2001:db8:1:2:3:4:5:6", "2001:db8:1:2::/64"),
+        ("2001:db8:1:2:ffff::1", "2001:db8:1:2::/64"),  # same home, another device
+        ("2001:db8:1:3::1", "2001:db8:1:3::/64"),
+        ("::ffff:203.0.113.7", "203.0.113.7"),  # IPv4 written as IPv6
+        ("testclient", "testclient"),
+        (None, "desconocida"),
+    ],
+)
+def test_who_is_trying_to_log_in(host, address):
+    from starlette.requests import Request
+
+    scope = {"type": "http", "headers": [], "client": None if host is None else (host, 0)}
+
+    assert auth.client_address(Request(scope)) == address
+
+
+def test_the_lock_lasts_five_minutes_and_old_addresses_are_forgotten(monkeypatch):
+    import io
+    from types import SimpleNamespace
+
+    from core.logging import configure_logging
+
+    now = [1_000.0]
+    monkeypatch.setattr(auth, "time", SimpleNamespace(monotonic=lambda: now[0], time=time.time))
+    monkeypatch.setattr(auth, "MAX_ADDRESSES", 3)
+    monkeypatch.setattr(auth, "_failures", {})
+    stream = io.StringIO()
+    configure_logging("INFO", stream=stream)
+
+    for _ in range(5):
+        assert not auth.locked_out("203.0.113.7")
+        auth.check_password("x", "203.0.113.7")
+    assert auth.locked_out("203.0.113.7")
+    assert '"event": "login_locked"' in stream.getvalue()
+    assert '"address": "203.0.113.7"' in stream.getvalue()
+
+    now[0] += 299
+    assert auth.locked_out("203.0.113.7")
+    now[0] += 1
+    assert not auth.locked_out("203.0.113.7")  # five minutes after the fifth failure
+
+    # Whoever has not failed in five minutes is forgotten with the next failure; past
+    # the limit, whoever failed longest ago goes first.
+    for n in range(1, 5):
+        now[0] += 1
+        auth.check_password("x", f"198.51.100.{n}")
+    assert list(auth._failures) == ["198.51.100.2", "198.51.100.3", "198.51.100.4"]  # noqa: SLF001
 
 
 # --- the main view -----------------------------------------------------------------------------

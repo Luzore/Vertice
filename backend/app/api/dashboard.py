@@ -54,11 +54,14 @@ def login(body: Login, request: Request, response: Response) -> dict:
         raise HTTPException(
             503, "falta DASHBOARD_PASSWORD en .env: sin contraseña nadie puede entrar"
         )
-    if auth.locked_out():
-        raise HTTPException(429, "demasiados intentos fallidos: espera unos minutos")
-    if not auth.check_password(body.password):
+    address = auth.client_address(request)
+    if auth.locked_out(address):
+        raise HTTPException(
+            429, "demasiados intentos fallidos desde esta conexión: espera unos minutos"
+        )
+    if not auth.check_password(body.password, address):
         raise HTTPException(401, "contraseña incorrecta")
-    auth.reset_failures()
+    auth.reset_failures(address)
     secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
     response.set_cookie(
         auth.COOKIE,

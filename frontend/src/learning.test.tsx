@@ -75,8 +75,9 @@ describe("gate to real money", () => {
         </MemoryRouter>
       </PrivacyProvider>,
     );
-    expect(await screen.findByText("Puerta para dinero real")).toBeTruthy();
-    expect(screen.getByText("6 de 7")).toBeTruthy();
+    // The title shows while the gate loads: wait for what only comes with the data.
+    expect(await screen.findByText("6 de 7")).toBeTruthy();
+    expect(screen.getByText("Puerta para dinero real")).toBeTruthy();
     expect(screen.getByText("Periodo en papel")).toBeTruthy();
     expect(screen.getByText(": no se cumple")).toBeTruthy();
     expect(screen.getByText("0.250 en 60 ideas")).toBeTruthy();

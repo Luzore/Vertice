@@ -119,7 +119,13 @@ if [ -z "$(current VERTICE_DOMAIN)" ]; then
 fi
 
 if [ -z "$(current DASHBOARD_PASSWORD)" ]; then
-	password=$(ask "Contraseña para entrar al dashboard (Enter para generar una): " oculto)
+	# Los intentos fallidos se bloquean por conexión: a quien prueba desde muchas
+	# conexiones solo lo frena una contraseña larga.
+	while :; do
+		password=$(ask "Contraseña para entrar al dashboard (12 caracteres o más; Enter para generar una): " oculto)
+		if [ -z "$password" ] || [ "${#password}" -ge 12 ]; then break; fi
+		echo "  Muy corta: usa 12 caracteres o más, o deja que el script genere una."
+	done
 	if [ -z "$password" ]; then
 		password=$(openssl rand -base64 18 | tr -d '/+=')
 		echo "Tu contraseña del dashboard es: $password"

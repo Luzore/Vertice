@@ -171,6 +171,9 @@ asesoría financiera.
 - Desde internet solo se ven los puertos 80 y 443 (Caddy) y SSH. La API escucha solo dentro
   del servidor.
 - Todo el dashboard pide contraseña; la sesión es una cookie firmada, solo por HTTPS.
+- Cinco contraseñas equivocadas desde una misma conexión (IP) la bloquean 5 minutos; desde
+  las demás se sigue entrando, así que nadie puede dejarte fuera a propósito. Por eso la
+  contraseña debe ser larga: el script pide 12 caracteres o más, o genera una.
 - `.env` queda con permisos 600 y nunca se sube a git. Las keys no se registran en los logs.
 - Un túnel SSH también sirve para entrar sin pasar por internet:
   `ssh -L 8000:127.0.0.1:8000 usuario@servidor` y abre `http://127.0.0.1:8000`.

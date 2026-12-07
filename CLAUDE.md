@@ -108,6 +108,8 @@ Cualquier cambio de código que rompa estas reglas es un bug, aunque "funcione".
 - **2026-12-06 · Puerta para dinero real.** Umbrales fijos en el código, no en `config.yaml`. El periodo en papel empieza con el primer Plan del día y dura al menos 28 días. La caída máxima es la peor entre la cuenta real y el sistema. "Dos semanas sin incidentes" = ninguno abierto y ninguno abierto o resuelto en los últimos 14 días. El reporte honesto se cumple con datos del periodo; dice si SPY rindió más y el intervalo de 95% de la expectativa, sin bloquear por eso. El resumen semanal dice cuántos criterios se cumplen.
 - **2026-12-06 · Variables privadas.** El proceso de la IA no recibe ninguna variable secreta de `.env` (tampoco la contraseña del dashboard ni la dirección del monitor).
 
+- **2026-12-07 · Bloqueo por IP.** Cinco contraseñas equivocadas desde una misma IP (en IPv6, su red /64) bloquean el acceso desde esa IP 5 minutos; las demás siguen entrando. Detrás de Caddy la IP es la del visitante (uvicorn la toma del `X-Forwarded-For` que Caddy reescribe). Se recuerdan hasta 10 000 direcciones. El script de instalación pide una contraseña de 12 caracteres o más, o la genera.
+
 ## Comandos
 
 Desde la raíz del repo (requiere `uv` y `make`):

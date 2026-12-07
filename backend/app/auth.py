@@ -3,14 +3,17 @@
 Nothing of the dashboard is public (ROADMAP section 14). The password lives in
 ``.env`` as ``DASHBOARD_PASSWORD``; without it nobody can log in. A session is a
 cookie the browser cannot read from scripts, signed with a key that only this
-installation has, valid for thirty days.
+installation has, valid for thirty days. Five wrong passwords from one address lock
+the login from that address for five minutes; everyone else can still log in.
 """
 
 from __future__ import annotations
 
 import hashlib
 import hmac
+import ipaddress
 import secrets as random
+import threading
 import time
 from collections import deque
 
@@ -18,6 +21,7 @@ from fastapi import HTTPException, Request, WebSocket
 from sqlalchemy import Engine
 
 from core import clock, settings
+from core.logging import get_logger
 from db import models
 from db.session import get_engine, session_scope
 
@@ -25,9 +29,15 @@ COOKIE = "vertice_session"
 SESSION_SECONDS = 30 * 24 * 3600
 KEY_COMPONENT = "auth/session_key"
 MAX_FAILURES, FAILURE_WINDOW_S = 5, 300
+MAX_ADDRESSES = 10_000  # remembered at once; past that, the one that failed longest ago goes
 
-# Recent failed logins (monotonic seconds). Five in five minutes lock the login.
-_failures: deque[float] = deque(maxlen=MAX_FAILURES)
+log = get_logger(__name__)
+
+# Recent failed logins (monotonic seconds) of each address. Five in five minutes lock
+# the login from that address only: whoever guesses wrong cannot lock you out. The dict
+# is kept in the order of each address's latest failure, the oldest first.
+_failures: dict[str, deque[float]] = {}
+_lock = threading.Lock()  # several logins are answered at once, each in its own thread
 
 
 def configured() -> bool:
@@ -67,25 +77,70 @@ def valid_token(token: str | None) -> bool:
     return hmac.compare_digest(signature, _sign(int(expires)))
 
 
-def locked_out() -> bool:
+def client_address(request: Request) -> str:
+    """Where a login comes from. Behind Caddy it is the visitor's IP: Caddy rewrites
+    X-Forwarded-For with the address it saw and uvicorn reads it from there. An IPv6
+    address counts by its /64 network, the block that one home or one server gets."""
+    host = request.client.host if request.client else ""
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return host or "desconocida"
+    if isinstance(address, ipaddress.IPv6Address):
+        if address.ipv4_mapped is not None:
+            return str(address.ipv4_mapped)
+        return str(ipaddress.IPv6Network((address, 64), strict=False))
+    return str(address)
+
+
+def _recent(address: str, now: float) -> int:
+    """Failures of ``address`` in the last five minutes (the caller holds the lock)."""
+    return sum(now - moment < FAILURE_WINDOW_S for moment in _failures.get(address, ()))
+
+
+def locked_out(address: str) -> bool:
     now = time.monotonic()
-    recent = [moment for moment in _failures if now - moment < FAILURE_WINDOW_S]
-    return len(recent) >= MAX_FAILURES
+    with _lock:
+        return _recent(address, now) >= MAX_FAILURES
 
 
-def check_password(candidate: str) -> bool:
-    """True when ``candidate`` is the dashboard password. Failures are counted."""
+def check_password(candidate: str, address: str) -> bool:
+    """True when ``candidate`` is the dashboard password. A failure counts against
+    ``address``."""
     password = settings.get_secrets().dashboard_password
     ok = password is not None and hmac.compare_digest(
         candidate.encode(), password.get_secret_value().encode()
     )
     if not ok:
-        _failures.append(time.monotonic())
+        _count_failure(address)
     return ok
 
 
-def reset_failures() -> None:
-    _failures.clear()
+def _count_failure(address: str) -> None:
+    now = time.monotonic()
+    with _lock:
+        moments = _failures.pop(address, None) or deque(maxlen=MAX_FAILURES)
+        moments.append(now)
+        _failures[address] = moments  # moved to the end: its failure is now the latest
+        # From the front: forget whoever has not failed in five minutes and, while
+        # there are too many, whoever failed longest ago.
+        while _failures:
+            oldest = next(iter(_failures))
+            if len(_failures) <= MAX_ADDRESSES and now - _failures[oldest][-1] < FAILURE_WINDOW_S:
+                break
+            del _failures[oldest]
+        locked = _recent(address, now) >= MAX_FAILURES
+    if locked:
+        log.warning("login_locked", address=address, minutes=FAILURE_WINDOW_S // 60)
+
+
+def reset_failures(address: str | None = None) -> None:
+    """Forget the failures of ``address`` (it just logged in), or everyone's."""
+    with _lock:
+        if address is None:
+            _failures.clear()
+        else:
+            _failures.pop(address, None)
 
 
 def require_session(request: Request) -> None:
